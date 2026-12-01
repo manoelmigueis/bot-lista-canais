@@ -1990,8 +1990,28 @@ def original_botao(chave: str) -> str | None:
 
 
 def sem_icones(teclado: InlineKeyboardMarkup) -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup([[InlineKeyboardButton(b.text, url=b.url, style=b.style) for b in l]
-                                 for l in teclado.inline_keyboard])
+    return InlineKeyboardMarkup([[InlineKeyboardButton(
+        (f"{EMOJI_COMUM[b.icon_custom_emoji_id]} " if b.icon_custom_emoji_id in EMOJI_COMUM else "") + b.text,
+        url=b.url, style=b.style) for b in l] for l in teclado.inline_keyboard])
+
+
+EMOJI_COMUM: dict = {}  # id do emoji animado -> emoji comum equivalente
+
+
+async def teclado_para_canal(bot, teclado: InlineKeyboardMarkup) -> InlineKeyboardMarkup:
+    """Em canal o Telegram não mostra emoji animado no botão (só com @ comprado no Fragment).
+    Troca pelo emoji comum equivalente, escrito antes do nome."""
+    ids = [b.icon_custom_emoji_id for l in teclado.inline_keyboard for b in l
+           if b.icon_custom_emoji_id and b.icon_custom_emoji_id not in EMOJI_COMUM]
+    if not ids:
+        return sem_icones(teclado)
+    try:
+        for st in await bot.get_custom_emoji_stickers(list(dict.fromkeys(ids))[:200]):
+            if st.emoji:
+                EMOJI_COMUM[st.custom_emoji_id] = st.emoji
+    except TelegramError as e:
+        log.warning("Não consegui ler os emojis animados: %s", e)
+    return sem_icones(teclado)
 
 
 async def tela_editar_botoes(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -2122,10 +2142,11 @@ async def previa(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
                       (int(cfg("maximo")),)).fetchall()
     chat = update.effective_chat
     nc, tc, nt, tt = aplicar_giro()
-    await mandar_lista(context.bot, chat.id, montar_teclado(context.bot, rows))
+    await mandar_lista(context.bot, chat.id, await teclado_para_canal(context.bot, montar_teclado(context.bot, rows)))
     vez = (f"capa {nc} de {tc}" if tc else "sem capa") + f" · texto {nt} de {tt}"
-    await chat.send_message(f"👆 Assim sai a próxima lista ({vez}; {len(rows)} canais, "
-                            f"arrumação {LAYOUTS[cfg('colunas')]}).",
+    await chat.send_message(f"👆 Assim sai a próxima lista nos canais ({vez}; {len(rows)} canais, "
+                            f"arrumação {LAYOUTS[cfg('colunas')]}). Nos canais o Telegram não deixa emoji "
+                            "animado no botão: vai o emoji comum. Nos grupos sai animado.",
                             reply_markup=kb([B("✏️ Editar botões", "ed"), B("⬅️ Painel", "adm")]))
 
 
@@ -2404,14 +2425,16 @@ async def fazer_envio(bot) -> str:
     elif ordem == "aleatoria":
         random.shuffle(exibir)
     teclado = montar_teclado(bot, exibir)
+    teclado_canal = await teclado_para_canal(bot, teclado)
 
     apagar_em = (agora() + timedelta(hours=int(cfg("horas_apagar")))).isoformat()
     ok, falhas, enviados = 0, [], []
     for c in escolhidos:
         try:
-            msg = await mandar_lista(bot, c["chat_id"], teclado)
+            tec = teclado_canal if c["tipo"] == ChatType.CHANNEL else teclado
+            msg = await mandar_lista(bot, c["chat_id"], tec)
             db.execute("INSERT INTO envios VALUES (?,?,?,?)", (c["chat_id"], msg.message_id, apagar_em,
-                                                                  json.dumps(teclado.to_dict())))
+                                                                  json.dumps(tec.to_dict())))
             db.execute("UPDATE canais SET ultimo_envio=? WHERE chat_id=?",
                        (agora().isoformat(), c["chat_id"]))
             ok += 1
