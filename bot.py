@@ -402,10 +402,10 @@ async def registrar(bot, chat_id: int, dono_id: int | None) -> tuple[bool, str]:
             await avisar_admin(bot, f"🆕 {icone(r)} <b>{esc(r['titulo'])}</b> entrou na lista "
                                     f"({num(membros)} membros).")
         return True, (f"✅ <b>{esc(chat.title)}</b> entrou na lista!\n"
-                      f"Ela sai nos horários: {cfg('horarios')}.")
+                      f"Ela sai nos horários: {cfg('horarios')}.\n\n" + REGRA_SAIDA)
     if not antigo:
         await avisar_admin(bot, tela_pendente_texto(r), teclado_pendente(chat_id), forcar=True)
-    return True, f"⏳ <b>{esc(chat.title)}</b> foi recebido e está aguardando aprovação."
+    return True, (f"⏳ <b>{esc(chat.title)}</b> foi recebido e está aguardando aprovação.\n\n" + REGRA_SAIDA)
 
 
 async def pos_registro(bot, chat_id: int, dono_id: int | None, ok: bool, msg: str) -> None:
@@ -599,10 +599,10 @@ async def meu_canal(update: Update, chat_id: int) -> None:
     if r["bloqueado"]:
         acao = None
     elif r["ativo"]:
-        acao = [B("🚪 Sair da lista", f"sair:{chat_id}")]
+        acao = [B("🚪 Remover canal", f"sair:{chat_id}")]
     else:
         acao = [B("↩️ Voltar para a lista", f"volta:{chat_id}")]
-    await tela(update, ficha(r), kb(
+    await tela(update, ficha(r) + ("\n\n" + REGRA_SAIDA if r["ativo"] else ""), kb(
         [U("🔗 Abrir", r["link"])],
         [B("📂 Mudar categoria", f"setcat:{chat_id}")],
         acao,
@@ -1043,7 +1043,7 @@ async def botoes(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         await meu_canal(update, int(args[0]))
 
     # ----- ações do dono do canal
-    elif cmd in ("setcat", "pc", "sair", "volta"):
+    elif cmd in ("setcat", "pc", "sair", "sairok", "volta"):
         chat_id = int(args[0])
         r = canal(chat_id)
         if not dono_ou_admin(update, r):
@@ -1055,9 +1055,16 @@ async def botoes(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             db.commit()
             await meu_canal(update, chat_id)
         elif cmd == "sair":
-            db.execute("UPDATE canais SET ativo=0 WHERE chat_id=?", (chat_id,))
-            db.commit()
-            await meu_canal(update, chat_id)
+            await tela(update,
+                       f"🚪 <b>Remover {esc(r['titulo'])} da lista?</b>\n\n"
+                       "Eu apago a lista que está no seu canal agora, desativo o link de convite que criei "
+                       "e saio do canal. Seu canal deixa de aparecer nas listas e no site.\n\n"
+                       "Para voltar depois, é só me pôr de administrador de novo.",
+                       kb([B("✅ Sim, remover", f"sairok:{chat_id}")], [B("⬅️ Não, voltar", f"meu:{chat_id}")]))
+        elif cmd == "sairok":
+            await remover_pelo_dono(bot, r)
+            await tela(update, f"✅ <b>{esc(r['titulo'])}</b> foi removido da lista e eu saí do canal.",
+                       kb([B("📋 Meus canais", "meus"), B("🏠 Início", "menu")]))
         elif cmd == "volta":
             ok, msg = await registrar(bot, chat_id, r["dono_id"])
             if ok:
@@ -1615,6 +1622,34 @@ AVISO_SAIDA = ("⚠️ <b>{titulo}</b> foi removido da lista de divulgação.\n\
                "Motivo: {motivo}\n\n"
                "A partir de agora o link do seu canal deixa de aparecer nas listas e no site"
                "{convite}. Para voltar, fale com o suporte.")
+
+
+REGRA_SAIDA = ("ℹ️ Para sair, use 🚪 Remover canal em 📋 Meus canais. Se você me tirar da administração "
+               "ou apagar a lista antes da hora, o canal sai da lista sozinho.")
+
+
+async def remover_pelo_dono(bot, r) -> None:
+    """O dono pediu para sair: apaga a lista do canal, desativa o convite, sai do canal e avisa você."""
+    chat_id = r["chat_id"]
+    db.execute("UPDATE canais SET ativo=0 WHERE chat_id=?", (chat_id,))  # antes de sair: mudou_status ignora
+    db.commit()
+    for e in db.execute("SELECT * FROM envios WHERE chat_id=?", (chat_id,)).fetchall():
+        try:
+            await bot.delete_message(chat_id, e["message_id"])
+        except TelegramError:
+            pass
+    db.execute("DELETE FROM envios WHERE chat_id=?", (chat_id,))
+    db.commit()
+    if r["link"] and "/+" in r["link"]:
+        try:
+            await bot.revoke_chat_invite_link(chat_id, r["link"])
+        except TelegramError:
+            pass
+    try:
+        await bot.leave_chat(chat_id)
+    except TelegramError:
+        pass
+    await avisar_admin(bot, f"🚪 {icone(r)} <b>{esc(r['titulo'])}</b> foi removido pelo dono.")
 
 
 async def tirar_da_lista(bot, chat_id: int, motivo: str, motivo_admin: str) -> None:
