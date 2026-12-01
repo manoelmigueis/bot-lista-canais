@@ -99,6 +99,8 @@ db.executescript(
     CREATE TABLE IF NOT EXISTS usuarios (user_id INTEGER PRIMARY KEY, nome TEXT, username TEXT, criado_em TEXT);
     CREATE TABLE IF NOT EXISTS links (id INTEGER PRIMARY KEY AUTOINCREMENT, texto TEXT, url TEXT,
         posicao TEXT DEFAULT 'fim');
+    CREATE TABLE IF NOT EXISTS capas (id INTEGER PRIMARY KEY AUTOINCREMENT, file_id TEXT, tipo TEXT);
+    CREATE TABLE IF NOT EXISTS textos (id INTEGER PRIMARY KEY AUTOINCREMENT, texto TEXT, md TEXT);
     """
 )
 _cols = {r[1] for r in db.execute("PRAGMA table_info(canais)")}
@@ -120,6 +122,16 @@ for _velha, _nova in (("horario", "horarios"), ("foto", "midia")):
         db.execute("INSERT INTO config VALUES (?,?)", (_nova, _v[0]))
         if _nova == "midia" and _v[0]:
             db.execute("INSERT OR REPLACE INTO config VALUES ('midia_tipo','photo')")
+# rodízio de capas e textos: a primeira vez, a capa e o texto atuais viram o item 1 de cada
+def _conf(chave):
+    r = db.execute("SELECT valor FROM config WHERE chave=?", (chave,)).fetchone()
+    return r[0] if r else ""
+if not db.execute("SELECT 1 FROM config WHERE chave='rodizio_ok'").fetchone():
+    if _conf("midia") and not db.execute("SELECT 1 FROM capas").fetchone():
+        db.execute("INSERT INTO capas (file_id, tipo) VALUES (?,?)", (_conf("midia"), _conf("midia_tipo") or "photo"))
+    if _conf("descricao") and not db.execute("SELECT 1 FROM textos").fetchone():
+        db.execute("INSERT INTO textos (texto, md) VALUES (?,?)", (_conf("descricao"), _conf("descricao_md")))
+    db.execute("INSERT INTO config VALUES ('rodizio_ok','1')")
 db.commit()
 
 PADRAO = {
@@ -144,7 +156,31 @@ PADRAO = {
     "avisos": "1",
     "inicio": "",
     "suporte": "",
+    "giro": "0",
 }
+MAX_ROD = 10  # capas e textos guardados para o rodízio
+
+
+def itens(tabela: str):
+    return db.execute(f"SELECT * FROM {tabela} ORDER BY id").fetchall()
+
+
+def aplicar_giro() -> tuple[int, int, int, int]:
+    """Põe como atuais a capa e o texto da vez. Devolve (capa nº, de quantas, texto nº, de quantos)."""
+    n = int(cfg("giro") or 0)
+    caps, txts = itens("capas"), itens("textos")
+    if caps:
+        c = caps[n % len(caps)]
+        set_cfg("midia", c["file_id"])
+        set_cfg("midia_tipo", c["tipo"])
+    else:
+        set_cfg("midia", "")
+        set_cfg("midia_tipo", "")
+    if txts:
+        t = txts[n % len(txts)]
+        set_cfg("descricao", t["texto"])
+        set_cfg("descricao_md", t["md"] or "")
+    return (n % len(caps) + 1 if caps else 0, len(caps), n % len(txts) + 1 if txts else 0, len(txts))
 NA_LISTA = "ativo=1 AND aprovado=1 AND bloqueado=0"
 
 
@@ -590,7 +626,8 @@ async def painel(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         [B("👥 Mín. inscritos", "cfg:minimo"), B("🔢 Botões por lista", "cfg:maximo")],
         [B(f"▦ Colunas: {cfg('colunas')}", "cy:colunas"), B(f"🔀 {ORDEM[cfg('ordem')]}", "cy:ordem")],
         [B(f"📌 Fixar: {sim('fixar')}", "tg:fixar"), B(f"🔒 Proteger: {sim('proteger')}", "tg:proteger")],
-        [B("📝 Texto da lista", "cfg:descricao"), B("🖼️ Mídia", "cfg:midia")],
+        [B(f"📝 Textos ({len(itens('textos'))}/{MAX_ROD})", "txts"),
+         B(f"🖼️ Capas ({len(itens('capas'))}/{MAX_ROD})", "caps")],
         [B("🔗 Meus botões (links)", "bts"), B(f"📂 Ver mais: {sim('ver_mais')}", "tg:ver_mais")],
         [B(f"🎨 Cores: {CORES[cfg('cores')]}", "cy:cores"), B(f"✨ Texto rico: {sim('rico')}", "tg:rico")],
         [B("🏠 Página inicial", "cfg:inicio"), B(f"📞 Suporte: {'ligado' if cfg('suporte') else 'desligado'}", "cfg:suporte")],
@@ -690,6 +727,73 @@ async def tela_dias(update: Update) -> None:
     botoes = [B(f"{'✅' if str(i) in d else '▫️'} {nome}", f"dia:{i}") for i, nome in enumerate(DIAS)]
     await tela(update, f"📅 <b>Dias de postagem</b>\n\nHoje: {texto_dias()}.\nToque para ligar ou desligar:",
                InlineKeyboardMarkup([botoes[:4], botoes[4:], [B("⬅️ Painel", "adm")]]))
+
+
+# ---------------------------------------------------------------- rodízio de capas e textos
+
+TIPOS = {"photo": "🖼️ Foto", "video": "🎬 Vídeo", "animation": "🎞️ GIF"}
+
+
+async def tela_capas(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    caps = itens("capas")
+    cheio = len(caps) >= MAX_ROD
+    if cheio:
+        context.user_data.pop("esperando", None)
+    else:
+        context.user_data["esperando"] = "capa"  # fica ouvindo: dá para mandar várias de uma vez
+    texto = ("🖼️ <b>Capas da lista</b>\n\n"
+             "A cada lista nova entra a próxima capa da fila, e depois da última volta para a primeira.\n\n"
+             + (f"{len(caps)} de {MAX_ROD} capas. " if caps else "Nenhuma capa: a lista sai só com texto. ")
+             + ("Cheio: apague uma para pôr outra." if cheio else
+                "👉 Mande aqui fotos, vídeos ou GIFs (pode mandar várias de uma vez)."))
+    botoes = [B(f"{i}. {TIPOS.get(r['tipo'], '🖼️')}", f"capv:{r['id']}") for i, r in enumerate(caps, 1)]
+    linhas = [botoes[i:i + 2] for i in range(0, len(botoes), 2)]
+    linhas.append([B("⬅️ Painel", "adm")])
+    await tela(update, texto, InlineKeyboardMarkup(linhas))
+
+
+async def ver_capa(update: Update, context: ContextTypes.DEFAULT_TYPE, capa_id: int) -> None:
+    r = db.execute("SELECT * FROM capas WHERE id=?", (capa_id,)).fetchone()
+    if not r:
+        await tela_capas(update, context)
+        return
+    enviar = {"video": context.bot.send_video, "animation": context.bot.send_animation}.get(
+        r["tipo"], context.bot.send_photo)
+    await enviar(update.effective_chat.id, r["file_id"], caption="👆 Esta capa está no rodízio.",
+                 reply_markup=kb([B("🗑️ Apagar esta capa", f"capx:{capa_id}")], [B("⬅️ Capas", "caps")]))
+
+
+async def tela_textos(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    context.user_data.pop("esperando", None)
+    txts = itens("textos")
+    texto = ("📝 <b>Textos da lista</b>\n\n"
+             "A cada lista nova entra o próximo texto da fila, e depois do último volta para o primeiro.\n\n"
+             f"{len(txts)} de {MAX_ROD} textos. Toque num texto para ver ou apagar.")
+    linhas = [[B(f"{i}. {(r['texto'].strip().splitlines() or ['—'])[0].lstrip('# ')[:40]}", f"txtv:{r['id']}")]
+              for i, r in enumerate(txts, 1)]
+    if len(txts) < MAX_ROD:
+        linhas.append([B("➕ Novo texto", "txtnovo")])
+    linhas.append([B("⬅️ Painel", "adm")])
+    await tela(update, texto, InlineKeyboardMarkup(linhas))
+
+
+async def ver_texto(update: Update, context: ContextTypes.DEFAULT_TYPE, texto_id: int) -> None:
+    r = db.execute("SELECT * FROM textos WHERE id=?", (texto_id,)).fetchone()
+    if not r:
+        await tela_textos(update, context)
+        return
+    await tela(update, f"📝 <b>Texto no rodízio</b>\n\n{esc(r['md'] or r['texto'])}", kb(
+        [B("🗑️ Apagar este texto", f"txtx:{texto_id}")], [B("⬅️ Textos", "txts")]))
+
+
+async def pedir_texto(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    context.user_data["esperando"] = "texto"
+    pedido = "o texto (headline) da lista, até 900 caracteres."
+    if ligado("rico"):
+        pedido = ("o texto (headline) da lista, até 4000 caracteres. O ✨ Texto rico está ligado, então vale:\n"
+                  "<code># Título</code>, <code>**negrito**</code>, <code>*itálico*</code>, "
+                  "<code>==marcado==</code>, <code>> citação</code>, <code>- lista</code> e tabelas.")
+    await tela(update, f"📝 <b>Novo texto</b>\n\nMande {pedido}", kb([B("✖️ Cancelar", "txts")]))
 
 
 # ---------------------------------------------------------------- links avulsos
@@ -959,6 +1063,40 @@ async def botoes(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             agendar(context.application)
         await tela_dias(update)
 
+    # rodízio de capas e textos
+    elif cmd == "caps":
+        await tela_capas(update, context)
+    elif cmd == "capv":
+        await ver_capa(update, context, int(args[0]))
+    elif cmd == "capx":
+        db.execute("DELETE FROM capas WHERE id=?", (int(args[0]),))
+        db.commit()
+        aplicar_giro()
+        try:
+            await update.callback_query.message.delete()
+        except TelegramError:
+            pass
+        await update.effective_chat.send_message("🗑️ Capa apagada.")
+        await tela_capas(update, context)
+    elif cmd == "txts":
+        await tela_textos(update, context)
+    elif cmd == "txtv":
+        await ver_texto(update, context, int(args[0]))
+    elif cmd == "txtnovo":
+        if len(itens("textos")) >= MAX_ROD:
+            await tela_textos(update, context)
+        else:
+            await pedir_texto(update, context)
+    elif cmd == "txtx":
+        if len(itens("textos")) <= 1:
+            await tela(update, "⚠️ Precisa ficar pelo menos 1 texto. Crie outro antes de apagar este.",
+                       kb([B("⬅️ Textos", "txts")]))
+        else:
+            db.execute("DELETE FROM textos WHERE id=?", (int(args[0]),))
+            db.commit()
+            aplicar_giro()
+            await tela_textos(update, context)
+
     # links avulsos
     elif cmd == "bts":
         await tela_links(update, context)
@@ -1080,6 +1218,49 @@ async def mensagem_privada(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         db.commit()
         await msg.reply_text("✅ Botão criado. Ele entra no fim de toda lista.")
         await tela_links(update, context)
+    elif esperando == "capa":
+        if msg.photo:
+            fid, tipo = msg.photo[-1].file_id, "photo"
+        elif msg.video:
+            fid, tipo = msg.video.file_id, "video"
+        elif msg.animation:
+            fid, tipo = msg.animation.file_id, "animation"
+        else:
+            await msg.reply_text("Mande uma foto, vídeo ou GIF, ou toque em Painel.")
+            return
+        n = len(itens("capas"))
+        if n >= MAX_ROD:
+            context.user_data.pop("esperando", None)
+            await msg.reply_text(f"⚠️ Já tem {MAX_ROD} capas. Apague uma para pôr outra.",
+                                 reply_markup=kb([B("🖼️ Capas", "caps")]))
+            return
+        db.execute("INSERT INTO capas (file_id, tipo) VALUES (?,?)", (fid, tipo))
+        db.commit()
+        if n + 1 >= MAX_ROD:
+            context.user_data.pop("esperando", None)
+        await msg.reply_text(f"✅ Capa {n + 1} de {MAX_ROD} salva.",
+                             reply_markup=kb([B("🖼️ Ver capas", "caps"), B("⬅️ Painel", "adm")]))
+    elif esperando == "texto":
+        if not texto:
+            await msg.reply_text("Mande em texto, ou toque em Cancelar.")
+            return
+        valor, erro = validar_config("descricao", texto)
+        if erro:
+            await msg.reply_text(f"❌ {erro} Tente de novo:")
+            return
+        context.user_data.pop("esperando")
+        if len(itens("textos")) >= MAX_ROD:
+            await msg.reply_text(f"⚠️ Já tem {MAX_ROD} textos. Apague um para pôr outro.")
+            await tela_textos(update, context)
+            return
+        md = arrumar_md((msg.text_html or valor).replace("&gt;", ">").strip())
+        db.execute("INSERT INTO textos (texto, md) VALUES (?,?)", (valor, md))
+        db.commit()
+        if not ligado("rico") and parece_md(md):
+            set_cfg("rico", "1")
+            await msg.reply_text("✨ Vi formatação no texto (#, **, tabela...) e liguei o Texto rico.")
+        await msg.reply_text(f"✅ Texto {len(itens('textos'))} de {MAX_ROD} salvo.")
+        await tela_textos(update, context)
     elif esperando == "cfg:midia":
         if msg.photo:
             fid, tipo = msg.photo[-1].file_id, "photo"
@@ -1361,8 +1542,11 @@ async def previa(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     rows = db.execute(f"SELECT * FROM canais WHERE {NA_LISTA} ORDER BY membros DESC LIMIT ?",
                       (int(cfg("maximo")),)).fetchall()
     chat = update.effective_chat
+    nc, tc, nt, tt = aplicar_giro()
     await mandar_lista(context.bot, chat.id, montar_teclado(context.bot, rows))
-    await chat.send_message(f"👆 Assim a lista aparece ({len(rows)} canais, {cfg('colunas')} coluna(s)).",
+    vez = (f"capa {nc} de {tc}" if tc else "sem capa") + f" · texto {nt} de {tt}"
+    await chat.send_message(f"👆 Assim sai a próxima lista ({vez}; {len(rows)} canais, "
+                            f"{cfg('colunas')} coluna(s)).",
                             reply_markup=kb([B("⬅️ Painel", "adm")]))
 
 
@@ -1480,6 +1664,7 @@ async def fazer_envio(bot) -> str:
     if len(escolhidos) < 2:
         return f"⚠️ Lista não publicada: só {len(escolhidos)} apto (precisa de pelo menos 2)."
 
+    aplicar_giro()  # capa e texto da vez
     ordem = cfg("ordem")
     exibir = list(escolhidos)
     if ordem == "membros":
@@ -1512,6 +1697,8 @@ async def fazer_envio(bot) -> str:
         db.commit()
         await asyncio.sleep(0.1)  # respeita o limite do Telegram
 
+    if ok:  # a próxima lista usa a próxima capa e o próximo texto
+        set_cfg("giro", str(int(cfg("giro") or 0) + 1))
     resumo = f"✅ Lista publicada em <b>{ok}</b> canais/grupos."
     if falhas:
         resumo += "\n❌ Falhou em: " + esc(", ".join(falhas))
