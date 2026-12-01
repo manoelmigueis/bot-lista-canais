@@ -536,9 +536,16 @@ async def recentes(update: Update, pagina: int) -> None:
 
 
 async def pedir_busca(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    context.user_data["esperando"] = "busca"
-    await tela(update, "🔍 <b>Buscar</b>\n\nMande o nome (ou parte do nome):",
-               kb([B("✖️ Cancelar", "menu")]))
+    context.user_data["esperando"] = "busca"  # quem preferir ainda pode mandar o nome aqui
+    def S(rotulo, termo=""):
+        return InlineKeyboardButton(rotulo, switch_inline_query_current_chat=termo)
+    cats = [S(c, c) for c in CATEGORIAS]
+    await tela(update,
+               "🔍 <b>Buscar</b>\n\nEscolha uma categoria ou toque em <b>Buscar em tudo</b> "
+               "e digite uma palavra-chave (ex.: kindle, inglês, IA).",
+               InlineKeyboardMarkup([[S("🔎 Buscar em tudo")]]
+                                    + [cats[i:i + 2] for i in range(0, len(cats), 2)]
+                                    + [[B("🏠 Início", "menu")]]))
 
 
 async def resultado_busca(update: Update, termo: str) -> None:
@@ -1464,7 +1471,8 @@ async def buscar_global(termo: str) -> list[dict]:
 
 
 def resultado_inline(rid: str, titulo: str, username: str | None, link: str,
-                     membros, canal_: bool, extra: str = "") -> InlineQueryResultArticle:
+                     membros, canal_: bool, extra: str = "",
+                     capa: str | None = None) -> InlineQueryResultArticle:
     quem = "inscritos" if canal_ else "membros"
     qtd = f"[{num(membros)} {quem}]" if membros else ""
     desc = " ".join(x for x in (f"@{username}" if username else "", qtd, extra) if x)
@@ -1472,7 +1480,7 @@ def resultado_inline(rid: str, titulo: str, username: str | None, link: str,
         id=rid,
         title=titulo,
         description=desc,
-        thumbnail_url=foto(username),
+        thumbnail_url=capa or foto(username),
         input_message_content=InputTextMessageContent(
             f"{'📢' if canal_ else '👥'} <b>{esc(titulo)}</b>\n{esc(desc)}\n{link}",
             parse_mode=ParseMode.HTML,
@@ -1506,7 +1514,8 @@ async def inline(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         u = username_do_link(r["link"])
         vistos.add((u or "").lower())
         resultados.append(resultado_inline(f"l{r['chat_id']}", r["titulo"], u, r["link"],
-                                           r["membros"], r["tipo"] == ChatType.CHANNEL, "⭐"))
+                                           r["membros"], r["tipo"] == ChatType.CHANNEL, "⭐",
+                                           WEB_URL + FOTOS[r["chat_id"]] if r["chat_id"] in FOTOS else None))
     for g in await buscar_global(termo):
         if g["username"].lower() in vistos or len(resultados) >= 50:
             continue
@@ -1989,6 +1998,9 @@ async def git(*args) -> int:
     return proc.returncode
 
 
+FOTOS: dict = {}  # chat_id -> "fotos/x.jpg" no site (preenchido pelo job_site)
+
+
 async def baixar_fotos(bot) -> dict:
     """Foto de cada canal pela API do bot, salva em docs/fotos/<id único>.jpg.
     O nome muda quando o dono troca a foto; as que ninguém usa mais são apagadas."""
@@ -2007,6 +2019,8 @@ async def baixar_fotos(bot) -> dict:
             fotos[r["chat_id"]] = f"fotos/{nome}"
         except TelegramError as e:
             log.info("Foto de %s: %s", r["chat_id"], e)
+    FOTOS.clear()
+    FOTOS.update(fotos)
     usadas = {Path(f).name for f in fotos.values()}
     for f in pasta.glob("*.jpg"):
         if f.name not in usadas:
