@@ -1266,7 +1266,7 @@ async def mensagem_privada(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         db.commit()
         if not ligado("rico") and parece_md(md):
             set_cfg("rico", "1")
-            await msg.reply_text("✨ Vi formatação no texto (#, **, tabela...) e liguei o Texto rico.")
+            await msg.reply_text("✨ Vi formatação ou emoji animado no texto e liguei o Texto rico.")
         await msg.reply_text(f"✅ Texto {len(itens('textos'))} de {MAX_ROD} salvo.")
         await tela_textos(update, context)
     elif esperando == "cfg:midia":
@@ -1301,7 +1301,7 @@ async def mensagem_privada(update: Update, context: ContextTypes.DEFAULT_TYPE) -
             set_cfg("descricao_md", md)
             if not ligado("rico") and parece_md(md):
                 set_cfg("rico", "1")
-                await msg.reply_text("✨ Vi formatação no texto (#, **, tabela...) e liguei o Texto rico.")
+                await msg.reply_text("✨ Vi formatação ou emoji animado no texto e liguei o Texto rico.")
         if chave == "horarios":
             agendar(context.application)
         await msg.reply_text(f"✅ {CAMPOS[chave][0]} salvo.")
@@ -1511,7 +1511,8 @@ def arrumar_md(md: str) -> str:
 
 
 def parece_md(md: str) -> bool:
-    return bool(re.search(r"^(#{1,6} |\|.*\||---$)|\*\*|==", md, re.M))
+    # <tg-emoji>: emoji animado só sai animado no texto rico
+    return bool(re.search(r"^(#{1,6} |\|.*\||---$)|\*\*|==|<tg-emoji", md, re.M))
 
 
 async def mandar_rica(bot, chat_id: int, teclado):
