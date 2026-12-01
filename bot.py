@@ -159,6 +159,7 @@ PADRAO = {
     "ordem": "rodizio",
     "fixar": "0",
     "proteger": "0",
+    "limpar_avisos": "1",
     "ver_mais": "1",
     "avisos": "1",
     "inicio": "",
@@ -660,6 +661,7 @@ async def painel(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         [B("👥 Mín. inscritos", "cfg:minimo"), B("🔢 Botões por lista", "cfg:maximo")],
         [B(f"▦ {LAYOUTS[cfg('colunas')]}", "cy:colunas"), B(f"🔀 {ORDEM[cfg('ordem')]}", "cy:ordem")],
         [B(f"📌 Fixar: {sim('fixar')}", "tg:fixar"), B(f"🔒 Proteger: {sim('proteger')}", "tg:proteger")],
+        [B(f"🧹 Apagar avisos do canal (fixou, trocou foto...): {sim('limpar_avisos')}", "tg:limpar_avisos")],
         [B(f"📝 Textos ({len(itens('textos'))}/{MAX_ROD})", "txts"),
          B(f"🖼️ Capas ({len(itens('capas'))}/{MAX_ROD})", "caps")],
         [B("🔗 Meus botões (links)", "bts"), B(f"📂 Ver mais: {sim('ver_mais')}", "tg:ver_mais")],
@@ -1888,6 +1890,17 @@ async def job_vigia(context: ContextTypes.DEFAULT_TYPE) -> None:
         await asyncio.sleep(0.2)
 
 
+async def apagar_aviso(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Mensagem de serviço (fixou, trocou nome/foto, entrou/saiu) num canal ou grupo da lista: apaga."""
+    msg = update.effective_message
+    if not msg or not ligado("limpar_avisos") or not canal(msg.chat_id):
+        return
+    try:
+        await msg.delete()
+    except TelegramError:
+        pass  # sem permissão de apagar
+
+
 async def job_limpeza(context: ContextTypes.DEFAULT_TYPE) -> None:
     await apagar_envios(context.bot)
 
@@ -2257,6 +2270,7 @@ def main() -> None:
     app.add_handler(CallbackQueryHandler(botoes))
     app.add_handler(InlineQueryHandler(inline))
     app.add_handler(MessageHandler(privado & ~filters.COMMAND, mensagem_privada))
+    app.add_handler(MessageHandler(~privado & filters.StatusUpdate.ALL, apagar_aviso))
     app.add_error_handler(erro)
 
     log.info("Bot rodando. Ctrl+C para parar.")
