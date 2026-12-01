@@ -1751,13 +1751,34 @@ def tags_canal(titulo: str, descricao: str = "", maximo: int = 5) -> str:
     return " ".join(tags[:maximo])
 
 
+# Botão do Impulso: sorteado a cada card, para não repetir sempre a mesma frase
+CTAS_IMPULSO = [
+    "🔓 Liberar meu acesso agora",
+    "👀 Ver o que tem lá dentro",
+    "⚡ Entrar antes de todo mundo",
+    "🔥 Quero ver isso agora",
+    "📲 Abrir o canal (é grátis)",
+    "🎁 Pegar meu acesso grátis",
+    "🚪 Entrar e dar uma espiada",
+    "✨ Descobrir o canal",
+    "👉 Me mostra esse canal",
+    "🙌 Quero conhecer esse canal",
+]
+RODAPES_IMPULSO = [
+    "toque no nome pra entrar",
+    "entrada grátis",
+    "sai quando quiser",
+    "leva 1 segundo pra entrar",
+]
+
+
 def texto_impulso(a, descricao: str = "") -> str:
     n = num(a["membros"])
     manchete = random.choice(MANCHETES_IMPULSO).format(n=n)
     return (f"🏷️ {esc(tags_canal(a['titulo'], descricao))}\n\n"
             f"👉 <a href=\"{esc(a['link'])}\"><b>{esc(a['titulo'])}</b></a>\n"
             f"🚀 <b>{esc(manchete)}</b>\n\n"
-            f"👥 {n} inscritos · toque no nome pra entrar")
+            f"👥 {n} inscritos · {random.choice(RODAPES_IMPULSO)}")
 
 
 async def impulsionar(bot, canais: list, apagar_em: str) -> list[tuple[str, str]]:
@@ -1765,7 +1786,7 @@ async def impulsionar(bot, canais: list, apagar_em: str) -> list[tuple[str, str]
     feitos = []
     for a, d in sortear_impulsos(canais, int(cfg("impulsos"))):
         texto = texto_impulso(a, await descricao_canal(bot, a["chat_id"]))
-        teclado = kb([U("👉 Quero entrar no canal", a["link"])],
+        teclado = kb([U(random.choice(CTAS_IMPULSO), a["link"])],
                      [U("➕ Adicione seu canal", f"https://t.me/{bot.username}?start=lista")])
         try:
             msg = await bot.send_message(d["chat_id"], texto, parse_mode=ParseMode.HTML,
