@@ -157,6 +157,7 @@ PADRAO = {
     "inicio": "",
     "suporte": "",
     "giro": "0",
+    "impulsos": "3",
 }
 MAX_ROD = 10  # capas e textos guardados para o rodízio
 
@@ -311,12 +312,18 @@ def rotulo_canal(r) -> str:
 async def registrar_usuario(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     u, chat = update.effective_user, update.effective_chat
     if u and chat and chat.type == ChatType.PRIVATE:
+        novo = not db.execute("SELECT 1 FROM usuarios WHERE user_id=?", (u.id,)).fetchone()
         db.execute(
             """INSERT INTO usuarios VALUES (?,?,?,?) ON CONFLICT(user_id)
                DO UPDATE SET nome=excluded.nome, username=excluded.username""",
             (u.id, u.full_name, u.username, agora().isoformat()),
         )
         db.commit()
+        if novo and u.id != ADMIN_ID:
+            arroba = f" (@{esc(u.username)})" if u.username else ""
+            await avisar_admin(context.bot,
+                               f"🆕 <b>Novo usuário!</b>\n\n👤 {esc(u.full_name)}{arroba}\n🆔 <code>{u.id}</code>\n\n"
+                               f"👥 Total de usuários: {contar('SELECT COUNT(*) FROM usuarios')}")
 
 
 async def link_do_canal(bot, chat_id: int) -> str | None:
@@ -632,7 +639,8 @@ async def painel(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         [B(f"🎨 Cores: {CORES[cfg('cores')]}", "cy:cores"), B(f"✨ Texto rico: {sim('rico')}", "tg:rico")],
         [B("🏠 Página inicial", "cfg:inicio"), B(f"📞 Suporte: {'ligado' if cfg('suporte') else 'desligado'}", "cfg:suporte")],
         [B(f"🗑️ Apagar após: {cfg('horas_apagar')} h", "cfg:horas_apagar"), B(f"💬 Avisos: {sim('avisos')}", "tg:avisos")],
-        [B(f"🛡️ Aprovação manual: {sim('moderacao')}", "tg:moderacao")],
+        [B(f"🛡️ Aprovação manual: {sim('moderacao')}", "tg:moderacao"),
+         B(f"🚀 Impulsos: {cfg('impulsos') if cfg('impulsos') != '0' else 'desligado'}", "cy:impulsos")],
         [B("📢 Canais do bot", "lst:c:0"), B("👥 Grupos do bot", "lst:g:0")],
         [B("🔄 Verificar links e nomes", "verif")],
         [B("👁️ Prévia da lista", "previa"), B("🧹 Excluir listas postadas", "limp")],
@@ -1046,7 +1054,7 @@ async def botoes(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         await painel(update, context)
     elif cmd == "cy":
         opcoes = {"aceita": list(ACEITA), "colunas": ["1", "2", "3"], "ordem": list(ORDEM),
-                  "cores": list(CORES)}[args[0]]
+                  "cores": list(CORES), "impulsos": ["0", "1", "3", "5", "10"]}[args[0]]
         atual = cfg(args[0])
         set_cfg(args[0], opcoes[(opcoes.index(atual) + 1) % len(opcoes)])
         await painel(update, context)
@@ -1627,6 +1635,51 @@ async def job_limpeza(context: ContextTypes.DEFAULT_TYPE) -> None:
     await apagar_envios(context.bot)
 
 
+def sortear_impulsos(canais: list, n: int) -> list[tuple]:
+    """Sorteia até n pares (anunciado, destino): ninguém aparece no próprio canal,
+    cada canal é anunciado no máximo 1 vez e recebe no máximo 1 impulso por rodada."""
+    origens = random.sample(canais, len(canais))
+    destinos_livres = list(canais)
+    pares = []
+    for a in origens:
+        if len(pares) >= n:
+            break
+        opcoes = [d for d in destinos_livres if d["chat_id"] != a["chat_id"]]
+        if not opcoes:
+            continue
+        d = random.choice(opcoes)
+        destinos_livres.remove(d)
+        pares.append((a, d))
+    return pares
+
+
+async def impulsionar(bot, canais: list, apagar_em: str) -> list[tuple[str, str]]:
+    """Impulso: um canal sorteado aparece em outro canal da lista. Some junto com a lista."""
+    feitos = []
+    for a, d in sortear_impulsos(canais, int(cfg("impulsos"))):
+        texto = (f"🚀 <b>Impulso</b>\n\nConheça o canal <b>{esc(a['titulo'])}</b>\n"
+                 f"👥 {num(a['membros'])} inscritos")
+        teclado = kb([U("✅ Entrar no canal", a["link"])],
+                     [U("➕ Adicione seu canal", f"https://t.me/{bot.username}?start=lista")])
+        try:
+            msg = await bot.send_message(d["chat_id"], texto, parse_mode=ParseMode.HTML,
+                                         reply_markup=teclado, disable_web_page_preview=True,
+                                         protect_content=ligado("proteger"))
+        except TelegramError as e:
+            log.warning("Impulso falhou em %s: %s", d["titulo"], e)
+            continue
+        # sem teclado salvo: o vigia não confere impulso, só a lista
+        db.execute("INSERT INTO envios VALUES (?,?,?,NULL)", (d["chat_id"], msg.message_id, apagar_em))
+        db.commit()
+        feitos.append((a["titulo"], d["titulo"]))
+        await avisar(bot, a["dono_id"],
+                     f"🚀 Seu canal <b>{esc(a['titulo'])}</b> foi impulsionado no canal "
+                     f"<a href=\"{esc(d['link'])}\">{esc(d['titulo'])}</a> "
+                     f"(👥 {num(d['membros'])}).")
+        await asyncio.sleep(0.1)
+    return feitos
+
+
 async def fazer_envio(bot) -> str:
     """Publica a lista nos canais/grupos escolhidos. Devolve o resumo."""
     await apagar_envios(bot, tudo=True)  # a lista anterior sai antes da nova entrar
@@ -1674,7 +1727,7 @@ async def fazer_envio(bot) -> str:
     teclado = montar_teclado(bot, exibir)
 
     apagar_em = (agora() + timedelta(hours=int(cfg("horas_apagar")))).isoformat()
-    ok, falhas = 0, []
+    ok, falhas, enviados = 0, [], []
     for c in escolhidos:
         try:
             msg = await mandar_lista(bot, c["chat_id"], teclado)
@@ -1683,6 +1736,7 @@ async def fazer_envio(bot) -> str:
             db.execute("UPDATE canais SET ultimo_envio=? WHERE chat_id=?",
                        (agora().isoformat(), c["chat_id"]))
             ok += 1
+            enviados.append(c)
             if ligado("fixar"):
                 try:
                     await bot.pin_chat_message(c["chat_id"], msg.message_id, disable_notification=True)
@@ -1699,7 +1753,10 @@ async def fazer_envio(bot) -> str:
 
     if ok:  # a próxima lista usa a próxima capa e o próximo texto
         set_cfg("giro", str(int(cfg("giro") or 0) + 1))
+    impulsos = await impulsionar(bot, enviados, apagar_em)
     resumo = f"✅ Lista publicada em <b>{ok}</b> canais/grupos."
+    if impulsos:
+        resumo += "\n🚀 Impulsos: " + esc(", ".join(f"{a} → {b}" for a, b in impulsos))
     if falhas:
         resumo += "\n❌ Falhou em: " + esc(", ".join(falhas))
     return resumo
