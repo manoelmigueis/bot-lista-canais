@@ -51,12 +51,19 @@ TZ = timezone(timedelta(hours=-4))  # Manaus, sem horário de verão
 POR_PAGINA = 8
 MAX_LINKS = 8  # links avulsos na lista
 
-CATEGORIAS = [
-    "📰 Notícias", "😂 Humor", "🎬 Filmes e Séries", "🎵 Música", "⚽ Esportes",
-    "📚 Educação", "💼 Negócios", "💻 Tecnologia", "🛍️ Ofertas", "🏠 Imóveis",
-    "🎮 Games", "📦 Outros",
+CATS_PADRAO = [  # (português, inglês, espanhol); depois o dono cria e exclui no painel
+    ("📰 Notícias", "📰 News", "📰 Noticias"), ("😂 Humor", "😂 Humor", "😂 Humor"),
+    ("🎬 Filmes e Séries", "🎬 Movies & Series", "🎬 Películas y Series"),
+    ("🎵 Música", "🎵 Music", "🎵 Música"), ("⚽ Esportes", "⚽ Sports", "⚽ Deportes"),
+    ("📚 Educação", "📚 Education", "📚 Educación"), ("💼 Negócios", "💼 Business", "💼 Negocios"),
+    ("💻 Tecnologia", "💻 Technology", "💻 Tecnología"), ("🛍️ Ofertas", "🛍️ Deals", "🛍️ Ofertas"),
+    ("🏠 Imóveis", "🏠 Real Estate", "🏠 Inmuebles"), ("🎮 Games", "🎮 Games", "🎮 Juegos"),
+    ("📦 Outros", "📦 Others", "📦 Otros"),
 ]
 DIAS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"]  # convenção do PTB: 0 = domingo
+DIAS_L = {"pt": DIAS, "en": ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
+          "es": ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"]}
+IDIOMAS = {"pt": "🇧🇷 Português", "en": "🇺🇸 English", "es": "🇪🇸 Español"}
 ACEITA = {"canais": "só canais", "grupos": "só grupos", "ambos": "canais e grupos"}
 CORES = {"nenhuma": "⚪ Sem cor", "azul": "🔵 Azul", "verde": "🟢 Verde", "vermelho": "🔴 Vermelho",
          "xadrez": "🏁 Xadrez", "faixas": "🌈 Faixas", "sorteio": "🎲 Sorteio"}
@@ -109,6 +116,13 @@ db.executescript(
 db.execute("CREATE TABLE IF NOT EXISTS botoes (chave TEXT PRIMARY KEY, rotulo TEXT, cor TEXT, "
            "emoji_id TEXT, url TEXT)")
 db.execute("INSERT OR IGNORE INTO botoes (chave, url) VALUES ('mais', 'https://t.me/addlist/jCBNrJ0sk5YyYmQx')")
+db.commit()
+db.execute("CREATE TABLE IF NOT EXISTS categorias (id INTEGER PRIMARY KEY, nome TEXT UNIQUE, en TEXT, es TEXT)")
+if not db.execute("SELECT 1 FROM categorias").fetchone():
+    db.executemany("INSERT INTO categorias VALUES (?,?,?,?)",
+                   [(i, *c) for i, c in enumerate(CATS_PADRAO)])  # id = posição antiga dos botões
+if "idioma" not in {r[1] for r in db.execute("PRAGMA table_info(usuarios)")}:
+    db.execute("ALTER TABLE usuarios ADD COLUMN idioma TEXT")
 db.commit()
 _cols = {r[1] for r in db.execute("PRAGMA table_info(canais)")}
 if "teclado" not in {r[1] for r in db.execute("PRAGMA table_info(envios)")}:
@@ -297,7 +311,233 @@ async def avisar_admin(bot, texto: str, teclado=None, forcar: bool = False) -> N
         await avisar(bot, ADMIN_ID, texto, teclado)
 
 
-def paginar(rows, pagina: int, prefixo: str, voltar: str, rotulo, dado=None):
+# ================================================================ idiomas (o que o público vê)
+# O painel do dono continua em português. Cada usuário escolhe em 🌐 Language.
+
+TXT = {
+    "voltar": ("⬅️ Voltar", "⬅️ Back", "⬅️ Volver"),
+    "inicio": ("🏠 Início", "🏠 Home", "🏠 Inicio"),
+    "aceita_canais": ("só canais", "channels only", "solo canales"),
+    "aceita_grupos": ("só grupos", "groups only", "solo grupos"),
+    "aceita_ambos": ("canais e grupos", "channels and groups", "canales y grupos"),
+    "reg_acesso": ("❌ Não consegui acessar: {e}", "❌ I couldn't access it: {e}", "❌ No pude acceder: {e}"),
+    "reg_bloq": ("⛔ <b>{t}</b> está bloqueado e não pode entrar na lista.",
+                 "⛔ <b>{t}</b> is blocked and can't join the list.",
+                 "⛔ <b>{t}</b> está bloqueado y no puede entrar en la lista."),
+    "reg_tipo": ("❌ No momento a lista aceita {a}.", "❌ Right now the list accepts {a}.",
+                 "❌ Por ahora la lista acepta {a}."),
+    "reg_admin": ("❌ Me coloque como administrador primeiro.", "❌ Make me an admin first.",
+                  "❌ Primero ponme como administrador."),
+    "reg_perm": ("❌ Preciso das permissões de <b>publicar</b> e <b>apagar</b> mensagens no canal.",
+                 "❌ I need permission to <b>post</b> and <b>delete</b> messages in the channel.",
+                 "❌ Necesito permiso para <b>publicar</b> y <b>borrar</b> mensajes en el canal."),
+    "reg_minimo": ("❌ <b>{t}</b> tem {n} membros. O mínimo para entrar na lista é {m}.",
+                   "❌ <b>{t}</b> has {n} members. The minimum to join the list is {m}.",
+                   "❌ <b>{t}</b> tiene {n} miembros. El mínimo para entrar en la lista es {m}."),
+    "reg_link": ("❌ Não consegui um link. Me dê a permissão de <b>convidar usuários</b>.",
+                 "❌ I couldn't get a link. Give me the <b>invite users</b> permission.",
+                 "❌ No pude obtener un enlace. Dame el permiso de <b>invitar usuarios</b>."),
+    "reg_ok": ("✅ <b>{t}</b> entrou na lista!\nEla sai nos horários: {h}.",
+               "✅ <b>{t}</b> joined the list!\nThe list is posted at: {h} (Manaus time, UTC−4).",
+               "✅ <b>{t}</b> entró en la lista!\nLa lista se publica a las: {h} (hora de Manaus, UTC−4)."),
+    "reg_espera": ("⏳ <b>{t}</b> foi recebido e está aguardando aprovação.",
+                   "⏳ <b>{t}</b> was received and is awaiting approval.",
+                   "⏳ <b>{t}</b> fue recibido y está esperando aprobación."),
+    "regra_saida": (
+        "ℹ️ Para sair, use 🚪 Remover canal em 📋 Meus canais. Se você me tirar da administração "
+        "ou apagar a lista antes da hora, o canal sai da lista sozinho.",
+        "ℹ️ To leave, use 🚪 Remove channel in 📋 My channels. If you remove me as admin "
+        "or delete the list before its time, the channel leaves the list automatically.",
+        "ℹ️ Para salir, usa 🚪 Quitar canal en 📋 Mis canales. Si me quitas de administrador "
+        "o borras la lista antes de tiempo, el canal sale de la lista automáticamente."),
+    "escolha_cat": ("📂 Escolha a categoria:", "📂 Choose the category:", "📂 Elige la categoría:"),
+    "aviso_saida": (
+        "⚠️ <b>{t}</b> foi removido da lista de divulgação.\n\nMotivo: {m}\n\n"
+        "A partir de agora o link do seu canal deixa de aparecer nas listas e no site{c}. "
+        "Para voltar, fale com o suporte.",
+        "⚠️ <b>{t}</b> was removed from the promotion list.\n\nReason: {m}\n\n"
+        "From now on your channel link no longer shows in the lists or on the site{c}. "
+        "To come back, contact support.",
+        "⚠️ <b>{t}</b> fue quitado de la lista de difusión.\n\nMotivo: {m}\n\n"
+        "A partir de ahora el enlace de tu canal deja de aparecer en las listas y en el sitio{c}. "
+        "Para volver, habla con soporte."),
+    "convite_off": (", e o link de convite que eu criei foi desativado",
+                    ", and the invite link I created was disabled",
+                    ", y el enlace de invitación que creé fue desactivado"),
+    "mot_admin": ("o bot foi tirado da administração do canal.", "the bot was removed as channel admin.",
+                  "el bot fue quitado de la administración del canal."),
+    "mot_apagou": ("a lista foi apagada do canal antes da hora, sem autorização.",
+                   "the list was deleted from the channel before its time, without permission.",
+                   "la lista fue borrada del canal antes de tiempo, sin autorización."),
+    "nao_admin": ("⚠️ <b>{t}</b> saiu da lista: não sou mais administrador.",
+                  "⚠️ <b>{t}</b> left the list: I'm no longer an admin.",
+                  "⚠️ <b>{t}</b> salió de la lista: ya no soy administrador."),
+    "aprovado": ("✅ <b>{t}</b> foi aprovado e já está na lista!",
+                 "✅ <b>{t}</b> was approved and is already on the list!",
+                 "✅ ¡<b>{t}</b> fue aprobado y ya está en la lista!"),
+    "reprovado": ("❌ <b>{t}</b> não foi aprovado para a lista.", "❌ <b>{t}</b> was not approved for the list.",
+                  "❌ <b>{t}</b> no fue aprobado para la lista."),
+    "impulso": ("🚀 Seu canal <b>{a}</b> foi impulsionado no canal <a href=\"{l}\">{d}</a> (👥 {n}).",
+                "🚀 Your channel <b>{a}</b> was boosted in the channel <a href=\"{l}\">{d}</a> (👥 {n}).",
+                "🚀 Tu canal <b>{a}</b> fue impulsado en el canal <a href=\"{l}\">{d}</a> (👥 {n})."),
+    "add_canal": ("➕ Adicionar meu canal", "➕ Add my channel", "➕ Añadir mi canal"),
+    "add_grupo": ("➕ Adicionar meu grupo", "➕ Add my group", "➕ Añadir mi grupo"),
+    "resumo": ("📊 <b>{n}</b> na lista · <b>{m}</b> membros somados\n🕗 A lista sai às <b>{h}</b>",
+               "📊 <b>{n}</b> on the list · <b>{m}</b> members in total\n"
+               "🕗 The list is posted at <b>{h}</b> (Manaus time, UTC−4)",
+               "📊 <b>{n}</b> en la lista · <b>{m}</b> miembros en total\n"
+               "🕗 La lista se publica a las <b>{h}</b> (hora de Manaus, UTC−4)"),
+    "boas_vindas": ("Descubra canais e divulgue o seu de graça.", "Discover channels and promote yours for free.",
+                    "Descubre canales y promociona el tuyo gratis."),
+    "b_completa": ("🌐 Ver a lista completa", "🌐 See the full list", "🌐 Ver la lista completa"),
+    "b_cats": ("📂 Categorias", "📂 Categories", "📂 Categorías"),
+    "b_pop": ("🔥 Populares", "🔥 Popular", "🔥 Populares"),
+    "b_rec": ("🆕 Recentes", "🆕 Recent", "🆕 Recientes"),
+    "b_busca": ("🔍 Buscar", "🔍 Search", "🔍 Buscar"),
+    "b_meus": ("📋 Meus canais", "📋 My channels", "📋 Mis canales"),
+    "b_ajuda": ("ℹ️ Como funciona", "ℹ️ How it works", "ℹ️ Cómo funciona"),
+    "b_suporte": ("📞 Suporte", "📞 Support", "📞 Soporte"),
+    "ajuda": (
+        "ℹ️ <b>Como funciona</b>\n\n"
+        "1️⃣ Toque em <b>➕ Adicionar</b> e escolha o seu canal ou grupo.\n"
+        "2️⃣ Confirme as permissões que o bot pede.\n"
+        "3️⃣ Pronto! Você recebe a confirmação aqui e escolhe a categoria.\n\n"
+        "✅ Aceitamos: <b>{a}</b>\n👥 Mínimo de membros: <b>{m}</b>\n"
+        "🕗 A lista sai às <b>{h}</b> ({d}) e some depois de <b>{x} h</b>.\n"
+        "🔄 Se houver muitos canais, eles se revezam, para todo mundo aparecer.\n\n"
+        "🚪 Para sair, use <b>📋 Meus canais</b> ou me tire do canal.\n"
+        "💡 Em qualquer conversa, digite <code>@{bot} nome</code> para buscar canais.",
+        "ℹ️ <b>How it works</b>\n\n"
+        "1️⃣ Tap <b>➕ Add</b> and pick your channel or group.\n"
+        "2️⃣ Confirm the permissions the bot asks for.\n"
+        "3️⃣ Done! You get the confirmation here and choose the category.\n\n"
+        "✅ We accept: <b>{a}</b>\n👥 Minimum members: <b>{m}</b>\n"
+        "🕗 The list is posted at <b>{h}</b> (Manaus time, UTC−4; {d}) and disappears after <b>{x} h</b>.\n"
+        "🔄 If there are many channels, they take turns so everyone shows up.\n\n"
+        "🚪 To leave, use <b>📋 My channels</b> or remove me from the channel.\n"
+        "💡 In any chat, type <code>@{bot} name</code> to search channels.",
+        "ℹ️ <b>Cómo funciona</b>\n\n"
+        "1️⃣ Toca <b>➕ Añadir</b> y elige tu canal o grupo.\n"
+        "2️⃣ Confirma los permisos que pide el bot.\n"
+        "3️⃣ ¡Listo! Recibes la confirmación aquí y eliges la categoría.\n\n"
+        "✅ Aceptamos: <b>{a}</b>\n👥 Mínimo de miembros: <b>{m}</b>\n"
+        "🕗 La lista se publica a las <b>{h}</b> (hora de Manaus, UTC−4; {d}) y desaparece después de <b>{x} h</b>.\n"
+        "🔄 Si hay muchos canales, se turnan para que todos aparezcan.\n\n"
+        "🚪 Para salir, usa <b>📋 Mis canales</b> o quítame del canal.\n"
+        "💡 En cualquier chat, escribe <code>@{bot} nombre</code> para buscar canales."),
+    "todos_dias": ("todos os dias", "every day", "todos los días"),
+    "nenhum_dia": ("nenhum dia", "no days", "ningún día"),
+    "cats_t": ("📂 <b>Categorias</b>\n\nEscolha uma:", "📂 <b>Categories</b>\n\nPick one:",
+               "📂 <b>Categorías</b>\n\nElige una:"),
+    "cat_n": ("{n} na lista. Toque para entrar:", "{n} on the list. Tap to join:", "{n} en la lista. Toca para entrar:"),
+    "cat_vazia": ("Nada nesta categoria ainda.", "Nothing in this category yet.", "Nada en esta categoría todavía."),
+    "pop_t": ("🔥 <b>Populares</b>", "🔥 <b>Popular</b>", "🔥 <b>Populares</b>"),
+    "pop_s": ("Os que têm mais membros:", "The ones with the most members:", "Los que tienen más miembros:"),
+    "rec_t": ("🆕 <b>Recentes</b>", "🆕 <b>Recent</b>", "🆕 <b>Recientes</b>"),
+    "rec_s": ("Os últimos que entraram:", "The latest to join:", "Los últimos en entrar:"),
+    "nada": ("Nada ainda.", "Nothing yet.", "Nada todavía."),
+    "busca_t": ("🔍 <b>Buscar</b>\n\nEscolha uma categoria ou toque em <b>Buscar em tudo</b> "
+                "e digite uma palavra-chave (ex.: kindle, inglês, IA).",
+                "🔍 <b>Search</b>\n\nPick a category or tap <b>Search everything</b> "
+                "and type a keyword (e.g. kindle, english, AI).",
+                "🔍 <b>Buscar</b>\n\nElige una categoría o toca <b>Buscar en todo</b> "
+                "y escribe una palabra clave (ej.: kindle, inglés, IA)."),
+    "b_tudo": ("🔎 Buscar em tudo", "🔎 Search everything", "🔎 Buscar en todo"),
+    "res_n": ("🔍 Resultados para <b>{t}</b>: {n}", "🔍 Results for <b>{t}</b>: {n}", "🔍 Resultados para <b>{t}</b>: {n}"),
+    "res_0": ("🔍 Nada encontrado para <b>{t}</b>.", "🔍 Nothing found for <b>{t}</b>.",
+              "🔍 No se encontró nada para <b>{t}</b>."),
+    "b_nova_busca": ("🔍 Nova busca", "🔍 New search", "🔍 Nueva búsqueda"),
+    "st_bloq": ("⛔ Bloqueado", "⛔ Blocked", "⛔ Bloqueado"),
+    "st_lista": ("✅ Na lista", "✅ On the list", "✅ En la lista"),
+    "st_espera": ("⏳ Aguardando aprovação", "⏳ Awaiting approval", "⏳ Esperando aprobación"),
+    "st_fora": ("⏸️ Fora da lista", "⏸️ Off the list", "⏸️ Fuera de la lista"),
+    "meus_vazio": ("📋 <b>Meus canais</b>\n\nVocê ainda não tem nada aqui.\nToque em ➕ para adicionar.",
+                   "📋 <b>My channels</b>\n\nYou don't have anything here yet.\nTap ➕ to add one.",
+                   "📋 <b>Mis canales</b>\n\nTodavía no tienes nada aquí.\nToca ➕ para añadir."),
+    "meus_t": ("📋 <b>Meus canais</b>\n\nToque para gerenciar:", "📋 <b>My channels</b>\n\nTap to manage:",
+               "📋 <b>Mis canales</b>\n\nToca para gestionar:"),
+    "ficha": ("Status: {s}\nCategoria: {c}\nMembros: {m}\nÚltima vez na lista: {u}",
+              "Status: {s}\nCategory: {c}\nMembers: {m}\nLast time on the list: {u}",
+              "Estado: {s}\nCategoría: {c}\nMiembros: {m}\nÚltima vez en la lista: {u}"),
+    "ainda_nao": ("ainda não", "not yet", "todavía no"),
+    "nao_achado": ("❌ Não encontrado.", "❌ Not found.", "❌ No encontrado."),
+    "b_remover": ("🚪 Remover canal", "🚪 Remove channel", "🚪 Quitar canal"),
+    "b_volta_lista": ("↩️ Voltar para a lista", "↩️ Back on the list", "↩️ Volver a la lista"),
+    "b_abrir": ("🔗 Abrir", "🔗 Open", "🔗 Abrir"),
+    "b_mudar_cat": ("📂 Mudar categoria", "📂 Change category", "📂 Cambiar categoría"),
+    "so_dono": ("❌ Só o dono do canal pode fazer isso.", "❌ Only the channel owner can do this.",
+                "❌ Solo el dueño del canal puede hacer esto."),
+    "cat_de": ("📂 Categoria de <b>{t}</b>:", "📂 Category for <b>{t}</b>:", "📂 Categoría de <b>{t}</b>:"),
+    "sair_conf": (
+        "🚪 <b>Remover {t} da lista?</b>\n\nEu apago a lista que está no seu canal agora, desativo o link de "
+        "convite que criei e saio do canal. Seu canal deixa de aparecer nas listas e no site.\n\n"
+        "Para voltar depois, é só me pôr de administrador de novo.",
+        "🚪 <b>Remove {t} from the list?</b>\n\nI'll delete the list that's in your channel now, disable the "
+        "invite link I created and leave the channel. Your channel stops showing in the lists and on the site.\n\n"
+        "To come back later, just make me an admin again.",
+        "🚪 <b>¿Quitar {t} de la lista?</b>\n\nBorro la lista que está ahora en tu canal, desactivo el enlace "
+        "de invitación que creé y salgo del canal. Tu canal deja de aparecer en las listas y en el sitio.\n\n"
+        "Para volver después, solo ponme de administrador otra vez."),
+    "b_sim_remover": ("✅ Sim, remover", "✅ Yes, remove", "✅ Sí, quitar"),
+    "b_nao_voltar": ("⬅️ Não, voltar", "⬅️ No, go back", "⬅️ No, volver"),
+    "removido": ("✅ <b>{t}</b> foi removido da lista e eu saí do canal.",
+                 "✅ <b>{t}</b> was removed from the list and I left the channel.",
+                 "✅ <b>{t}</b> fue quitado de la lista y salí del canal."),
+    "area_dono": ("❌ Área só do dono do bot.", "❌ Bot owner only.", "❌ Solo para el dueño del bot."),
+    "add_uso": ("Use: /add @seucanal", "Usage: /add @yourchannel", "Uso: /add @tucanal"),
+    "add_naoachei": ("❌ Não achei: {e}", "❌ Not found: {e}", "❌ No lo encontré: {e}"),
+    "add_soadmin": ("❌ Só um administrador do canal pode inscrevê-lo.", "❌ Only a channel admin can register it.",
+                    "❌ Solo un administrador del canal puede inscribirlo."),
+    "inscritos": ("inscritos", "subscribers", "suscriptores"),
+    "membros": ("membros", "members", "miembros"),
+    "b_entrar": ("➡️ Entrar", "➡️ Join", "➡️ Entrar"),
+    "inline_busca": ('Canais e grupos: "{t}"', 'Channels and groups: "{t}"', 'Canales y grupos: "{t}"'),
+    "inline_lista": ("Canais da lista", "Channels on the list", "Canales de la lista"),
+    "lang_t": ("🌐 <b>Language</b>\n\nEscolha o idioma · Choose your language · Elige tu idioma",) * 3,
+}
+LINGUAS = ("pt", "en", "es")
+
+
+def T(lg: str, chave: str, **kw) -> str:
+    t = TXT[chave][LINGUAS.index(lg) if lg in LINGUAS else 0]
+    return t.format(**kw) if kw else t
+
+
+def idioma_do_codigo(codigo: str | None) -> str:
+    c = (codigo or "").lower()
+    return "es" if c.startswith("es") else "en" if c and not c.startswith("pt") else "pt"
+
+
+def lang_de(user_id: int | None, codigo: str | None = None) -> str:
+    r = db.execute("SELECT idioma FROM usuarios WHERE user_id=?", (user_id,)).fetchone() if user_id else None
+    return (r and r[0]) or idioma_do_codigo(codigo)
+
+
+def L(update: Update) -> str:
+    u = update.effective_user
+    return lang_de(u.id, u.language_code) if u else "pt"
+
+
+# ---------------------------------------------------------------- categorias (o dono cria e exclui)
+
+
+def cats() -> list:
+    return db.execute("SELECT * FROM categorias ORDER BY id").fetchall()
+
+
+def cat_por_id(i) -> sqlite3.Row | None:
+    return db.execute("SELECT * FROM categorias WHERE id=?", (i,)).fetchone()
+
+
+def nome_cat(nome: str | None, lg: str = "pt") -> str:
+    """Nome da categoria no idioma de quem vê (no banco do canal fica o nome em português)."""
+    if lg == "pt" or not nome:
+        return nome or ""
+    r = db.execute("SELECT * FROM categorias WHERE nome=?", (nome,)).fetchone()
+    return (r and r[lg]) or nome
+
+
+def paginar(rows, pagina: int, prefixo: str, voltar: str, rotulo, dado=None, lg: str = "pt"):
     """Monta botões de uma página de canais + navegação."""
     total = len(rows)
     paginas = max(1, -(-total // POR_PAGINA))
@@ -315,7 +555,7 @@ def paginar(rows, pagina: int, prefixo: str, voltar: str, rotulo, dado=None):
         nav.append(B("▶️", f"{prefixo}:{pagina + 1}"))
     if nav:
         linhas.append(nav)
-    linhas.append([B("⬅️ Voltar", voltar), B("🏠 Início", "menu")])
+    linhas.append([B(T(lg, "voltar"), voltar), B(T(lg, "inicio"), "menu")])
     return InlineKeyboardMarkup(linhas)
 
 
@@ -335,10 +575,12 @@ async def registrar_usuario(update: Update, context: ContextTypes.DEFAULT_TYPE) 
     if u and chat and chat.type == ChatType.PRIVATE:
         novo = not db.execute("SELECT 1 FROM usuarios WHERE user_id=?", (u.id,)).fetchone()
         db.execute(
-            """INSERT INTO usuarios VALUES (?,?,?,?) ON CONFLICT(user_id)
+            """INSERT INTO usuarios (user_id, nome, username, criado_em) VALUES (?,?,?,?) ON CONFLICT(user_id)
                DO UPDATE SET nome=excluded.nome, username=excluded.username""",
             (u.id, u.full_name, u.username, agora().isoformat()),
         )
+        db.execute("UPDATE usuarios SET idioma=? WHERE user_id=? AND idioma IS NULL",
+                   (idioma_do_codigo(u.language_code), u.id))
         db.commit()
         if novo and u.id != ADMIN_ID:
             arroba = f" (@{esc(u.username)})" if u.username else ""
@@ -371,26 +613,26 @@ async def registrar(bot, chat_id: int, dono_id: int | None) -> tuple[bool, str]:
         eu = await bot.get_chat_member(chat_id, bot.id)
         membros = await bot.get_chat_member_count(chat_id)
     except TelegramError as e:
-        return False, f"❌ Não consegui acessar: {esc(e.message)}"
+        return False, T(lang_de(dono_id), "reg_acesso", e=esc(e.message))
+    lg = lang_de(dono_id)
 
     antigo = canal(chat_id)
     if antigo and antigo["bloqueado"]:
-        return False, f"⛔ <b>{esc(chat.title)}</b> está bloqueado e não pode entrar na lista."
+        return False, T(lg, "reg_bloq", t=esc(chat.title))
     if not aceita_tipo(chat.type):
-        return False, f"❌ No momento a lista aceita {ACEITA[cfg('aceita')]}."
+        return False, T(lg, "reg_tipo", a=T(lg, "aceita_" + cfg("aceita")))
     if eu.status != ChatMemberStatus.ADMINISTRATOR:
-        return False, "❌ Me coloque como administrador primeiro."
+        return False, T(lg, "reg_admin")
     if chat.type == ChatType.CHANNEL and not (eu.can_post_messages and eu.can_delete_messages):
-        return False, "❌ Preciso das permissões de <b>publicar</b> e <b>apagar</b> mensagens no canal."
+        return False, T(lg, "reg_perm")
 
     minimo = int(cfg("minimo"))
     if membros < minimo:
-        return False, (f"❌ <b>{esc(chat.title)}</b> tem {membros} membros. "
-                       f"O mínimo para entrar na lista é {minimo}.")
+        return False, T(lg, "reg_minimo", t=esc(chat.title), n=membros, m=minimo)
 
     link = await link_do_canal(bot, chat_id)
     if not link:
-        return False, "❌ Não consegui um link. Me dê a permissão de <b>convidar usuários</b>."
+        return False, T(lg, "reg_link")
 
     aprovado = 0 if ligado("moderacao") else 1
     db.execute(
@@ -408,23 +650,23 @@ async def registrar(bot, chat_id: int, dono_id: int | None) -> tuple[bool, str]:
         if not antigo:
             await avisar_admin(bot, f"🆕 {icone(r)} <b>{esc(r['titulo'])}</b> entrou na lista "
                                     f"({num(membros)} membros).")
-        return True, (f"✅ <b>{esc(chat.title)}</b> entrou na lista!\n"
-                      f"Ela sai nos horários: {cfg('horarios')}.\n\n" + REGRA_SAIDA)
+        return True, T(lg, "reg_ok", t=esc(chat.title), h=cfg("horarios")) + "\n\n" + T(lg, "regra_saida")
     if not antigo:
         await avisar_admin(bot, tela_pendente_texto(r), teclado_pendente(chat_id), forcar=True)
-    return True, (f"⏳ <b>{esc(chat.title)}</b> foi recebido e está aguardando aprovação.\n\n" + REGRA_SAIDA)
+    return True, T(lg, "reg_espera", t=esc(chat.title)) + "\n\n" + T(lg, "regra_saida")
 
 
 async def pos_registro(bot, chat_id: int, dono_id: int | None, ok: bool, msg: str) -> None:
     """Avisa o dono e, se deu certo, pede a categoria."""
     if ok:
-        await avisar(bot, dono_id, msg + "\n\n📂 Escolha a categoria:", teclado_categorias(chat_id))
+        lg = lang_de(dono_id)
+        await avisar(bot, dono_id, msg + "\n\n" + T(lg, "escolha_cat"), teclado_categorias(chat_id, lg))
     else:
         await avisar(bot, dono_id, msg)
 
 
-def teclado_categorias(chat_id: int) -> InlineKeyboardMarkup:
-    botoes = [B(c, f"pc:{chat_id}:{i}") for i, c in enumerate(CATEGORIAS)]
+def teclado_categorias(chat_id: int, lg: str = "pt") -> InlineKeyboardMarkup:
+    botoes = [B(nome_cat(c["nome"], lg), f"pc:{chat_id}:{c['id']}") for c in cats()]
     return InlineKeyboardMarkup([botoes[i:i + 2] for i in range(0, len(botoes), 2)])
 
 
@@ -439,15 +681,13 @@ async def mudou_status(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         ok, msg = await registrar(context.bot, mcm.chat.id, quem)
         await pos_registro(context.bot, mcm.chat.id, quem, ok, msg)
     elif novo in (ChatMemberStatus.LEFT, ChatMemberStatus.BANNED, ChatMemberStatus.MEMBER):
-        await tirar_da_lista(context.bot, mcm.chat.id,
-                             "o bot foi tirado da administração do canal.",
-                             "me tirou da administração.")
+        await tirar_da_lista(context.bot, mcm.chat.id, "mot_admin", "me tirou da administração.")
 
 
 # ================================================================ telas de quem usa
 
 
-def botoes_adicionar(bot) -> list:
+def botoes_adicionar(bot, lg: str = "pt") -> list:
     base = f"https://t.me/{bot.username}"
     canal_url = (f"{base}?startchannel&admin=post_messages+delete_messages"
                  "+edit_messages+invite_users")
@@ -455,9 +695,9 @@ def botoes_adicionar(bot) -> list:
     a = cfg("aceita")
     linha = []
     if a in ("canais", "ambos"):
-        linha.append(U("➕ Adicionar meu canal", canal_url))
+        linha.append(U(T(lg, "add_canal"), canal_url))
     if a in ("grupos", "ambos"):
-        linha.append(U("➕ Adicionar meu grupo", grupo_url))
+        linha.append(U(T(lg, "add_grupo"), grupo_url))
     return linha
 
 
@@ -470,168 +710,166 @@ def url_suporte() -> str | None:
 
 async def menu(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     context.user_data.pop("esperando", None)
+    lg = L(update)
     total, membros = db.execute(
         f"SELECT COUNT(*), COALESCE(SUM(membros),0) FROM canais WHERE {NA_LISTA}").fetchone()
-    resumo = (f"📊 <b>{total}</b> na lista · <b>{num(membros)}</b> membros somados\n"
-              f"🕗 A lista sai às <b>{cfg('horarios')}</b>")
-    if cfg("inicio"):
+    resumo = T(lg, "resumo", n=total, m=num(membros), h=cfg("horarios"))
+    if cfg("inicio") and lg == "pt":  # o texto de boas-vindas do painel é em português
         texto = f"{esc(cfg('inicio'))}\n\n{resumo}"
     else:
-        texto = (f"🌍 <b>{esc(context.bot.first_name)}</b>\n\n"
-                 "Descubra canais e divulgue o seu de graça.\n\n" + resumo)
+        texto = f"🌍 <b>{esc(context.bot.first_name)}</b>\n\n{T(lg, 'boas_vindas')}\n\n{resumo}"
     sup = url_suporte()
     teclado = kb(
-        botoes_adicionar(context.bot),
-        [InlineKeyboardButton("🌐 Ver a lista completa", web_app=WebAppInfo(WEB_URL))],
-        [B("📂 Categorias", "cats"), B("🔥 Populares", "pop:0")],
-        [B("🆕 Recentes", "rec:0"), B("🔍 Buscar", "busca")],
-        [B("📋 Meus canais", "meus"), B("ℹ️ Como funciona", "ajuda")],
-        [U("📞 Suporte", sup)] if sup else None,
+        botoes_adicionar(context.bot, lg),
+        [InlineKeyboardButton(T(lg, "b_completa"), web_app=WebAppInfo(WEB_URL))],
+        [B(T(lg, "b_cats"), "cats"), B(T(lg, "b_pop"), "pop:0")],
+        [B(T(lg, "b_rec"), "rec:0"), B(T(lg, "b_busca"), "busca")],
+        [B(T(lg, "b_meus"), "meus"), B(T(lg, "b_ajuda"), "ajuda")],
+        [U(T(lg, "b_suporte"), sup), B("🌐 Language", "lang")] if sup else [B("🌐 Language", "lang")],
         [B("⚙️ Painel do dono", "adm")] if eh_admin(update) else None,
     )
     await tela(update, texto, teclado)
 
 
 async def ajuda(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    texto = (
-        "ℹ️ <b>Como funciona</b>\n\n"
-        "1️⃣ Toque em <b>➕ Adicionar</b> e escolha o seu canal ou grupo.\n"
-        "2️⃣ Confirme as permissões que o bot pede.\n"
-        "3️⃣ Pronto! Você recebe a confirmação aqui e escolhe a categoria.\n\n"
-        f"✅ Aceitamos: <b>{ACEITA[cfg('aceita')]}</b>\n"
-        f"👥 Mínimo de membros: <b>{cfg('minimo')}</b>\n"
-        f"🕗 A lista sai às <b>{cfg('horarios')}</b> ({texto_dias()}) "
-        f"e some depois de <b>{cfg('horas_apagar')} h</b>.\n"
-        "🔄 Se houver muitos canais, eles se revezam, para todo mundo aparecer.\n\n"
-        "🚪 Para sair, use <b>📋 Meus canais</b> ou me tire do canal.\n"
-        f"💡 Em qualquer conversa, digite <code>@{esc(context.bot.username)} nome</code> "
-        "para buscar canais."
-    )
-    await tela(update, texto, kb([B("🏠 Início", "menu")]))
+    lg = L(update)
+    texto = T(lg, "ajuda", a=T(lg, "aceita_" + cfg("aceita")), m=cfg("minimo"), h=cfg("horarios"),
+              d=texto_dias(lg), x=cfg("horas_apagar"), bot=esc(context.bot.username))
+    await tela(update, texto, kb([B(T(lg, "inicio"), "menu")]))
+
+
+async def tela_idioma(update: Update) -> None:
+    lg = L(update)
+    await tela(update, T(lg, "lang_t"),
+               kb(*([B(("✅ " if k == lg else "") + v, f"setlang:{k}")] for k, v in IDIOMAS.items())))
 
 
 async def categorias(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     contagem = dict(db.execute(
         f"SELECT categoria, COUNT(*) FROM canais WHERE {NA_LISTA} GROUP BY categoria").fetchall())
-    botoes = [B(f"{c} ({contagem.get(c, 0)})", f"cat:{i}:0") for i, c in enumerate(CATEGORIAS)]
+    lg = L(update)
+    botoes = [B(f"{nome_cat(c['nome'], lg)} ({contagem.get(c['nome'], 0)})", f"cat:{c['id']}:0") for c in cats()]
     linhas = [botoes[i:i + 2] for i in range(0, len(botoes), 2)]
-    linhas.append([B("🏠 Início", "menu")])
-    await tela(update, "📂 <b>Categorias</b>\n\nEscolha uma:", InlineKeyboardMarkup(linhas))
+    linhas.append([B(T(lg, "inicio"), "menu")])
+    await tela(update, T(lg, "cats_t"), InlineKeyboardMarkup(linhas))
 
 
-async def lista_categoria(update: Update, i: int, pagina: int) -> None:
-    nome = CATEGORIAS[i]
+async def lista_categoria(update: Update, context: ContextTypes.DEFAULT_TYPE, i: int, pagina: int) -> None:
+    c = cat_por_id(i)
+    if not c:  # categoria excluída
+        await categorias(update, context)
+        return
+    lg = L(update)
     rows = db.execute(
         f"SELECT * FROM canais WHERE {NA_LISTA} AND categoria=? ORDER BY membros DESC",
-        (nome,)).fetchall()
-    texto = f"{nome}\n\n" + (f"{len(rows)} na lista. Toque para entrar:" if rows
-                             else "Nada nesta categoria ainda.")
-    await tela(update, texto, paginar(rows, pagina, f"cat:{i}", "cats", rotulo_canal))
+        (c["nome"],)).fetchall()
+    texto = f"{nome_cat(c['nome'], lg)}\n\n" + (T(lg, "cat_n", n=len(rows)) if rows else T(lg, "cat_vazia"))
+    await tela(update, texto, paginar(rows, pagina, f"cat:{i}", "cats", rotulo_canal, lg=lg))
 
 
 async def populares(update: Update, pagina: int) -> None:
+    lg = L(update)
     rows = db.execute(f"SELECT * FROM canais WHERE {NA_LISTA} ORDER BY membros DESC").fetchall()
-    texto = "🔥 <b>Populares</b>\n\n" + ("Os que têm mais membros:" if rows else "Nada ainda.")
-    await tela(update, texto, paginar(rows, pagina, "pop", "menu", rotulo_canal))
+    texto = T(lg, "pop_t") + "\n\n" + (T(lg, "pop_s") if rows else T(lg, "nada"))
+    await tela(update, texto, paginar(rows, pagina, "pop", "menu", rotulo_canal, lg=lg))
 
 
 async def recentes(update: Update, pagina: int) -> None:
+    lg = L(update)
     rows = db.execute(f"SELECT * FROM canais WHERE {NA_LISTA} ORDER BY criado_em DESC").fetchall()
-    texto = "🆕 <b>Recentes</b>\n\n" + ("Os últimos que entraram:" if rows else "Nada ainda.")
-    await tela(update, texto, paginar(rows, pagina, "rec", "menu", rotulo_canal))
+    texto = T(lg, "rec_t") + "\n\n" + (T(lg, "rec_s") if rows else T(lg, "nada"))
+    await tela(update, texto, paginar(rows, pagina, "rec", "menu", rotulo_canal, lg=lg))
 
 
 async def pedir_busca(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     context.user_data["esperando"] = "busca"  # quem preferir ainda pode mandar o nome aqui
     def S(rotulo, termo=""):
         return InlineKeyboardButton(rotulo, switch_inline_query_current_chat=termo)
-    cats = [S(c, c) for c in CATEGORIAS]
-    await tela(update,
-               "🔍 <b>Buscar</b>\n\nEscolha uma categoria ou toque em <b>Buscar em tudo</b> "
-               "e digite uma palavra-chave (ex.: kindle, inglês, IA).",
-               InlineKeyboardMarkup([[S("🔎 Buscar em tudo")]]
-                                    + [cats[i:i + 2] for i in range(0, len(cats), 2)]
-                                    + [[B("🏠 Início", "menu")]]))
+    lg = L(update)
+    bts = [S(nome_cat(c["nome"], lg), nome_cat(c["nome"], lg)) for c in cats()]
+    await tela(update, T(lg, "busca_t"),
+               InlineKeyboardMarkup([[S(T(lg, "b_tudo"))]]
+                                    + [bts[i:i + 2] for i in range(0, len(bts), 2)]
+                                    + [[B(T(lg, "inicio"), "menu")]]))
 
 
 async def resultado_busca(update: Update, termo: str) -> None:
     rows = db.execute(
         f"SELECT * FROM canais WHERE {NA_LISTA} AND titulo LIKE ? ORDER BY membros DESC LIMIT 40",
         (f"%{termo}%",)).fetchall()
-    texto = (f"🔍 Resultados para <b>{esc(termo)}</b>: {len(rows)}" if rows
-             else f"🔍 Nada encontrado para <b>{esc(termo)}</b>.")
+    lg = L(update)
+    texto = (T(lg, "res_n", t=esc(termo), n=len(rows)) if rows else T(lg, "res_0", t=esc(termo)))
     linhas = [[U(rotulo_canal(r), r["link"])] for r in rows[:POR_PAGINA]]
-    linhas.append([B("🔍 Nova busca", "busca"), B("🏠 Início", "menu")])
+    linhas.append([B(T(lg, "b_nova_busca"), "busca"), B(T(lg, "inicio"), "menu")])
     await tela(update, texto, InlineKeyboardMarkup(linhas))
 
 
 # ---------------------------------------------------------------- meus canais
 
 
-def status_de(r) -> str:
+def status_de(r, lg: str = "pt") -> str:
     if r["bloqueado"]:
-        return "⛔ Bloqueado"
+        return T(lg, "st_bloq")
     if r["ativo"] and r["aprovado"]:
-        return "✅ Na lista"
+        return T(lg, "st_lista")
     if r["ativo"]:
-        return "⏳ Aguardando aprovação"
-    return "⏸️ Fora da lista"
+        return T(lg, "st_espera")
+    return T(lg, "st_fora")
 
 
 async def meus_canais(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    lg = L(update)
     rows = db.execute("SELECT * FROM canais WHERE dono_id=? ORDER BY titulo",
                       (update.effective_user.id,)).fetchall()
     if not rows:
-        await tela(update, "📋 <b>Meus canais</b>\n\nVocê ainda não tem nada aqui.\n"
-                           "Toque em ➕ para adicionar.",
-                   kb(botoes_adicionar(context.bot), [B("🏠 Início", "menu")]))
+        await tela(update, T(lg, "meus_vazio"),
+                   kb(botoes_adicionar(context.bot, lg), [B(T(lg, "inicio"), "menu")]))
         return
     linhas = [[B(f"{status_de(r)[:1]} {r['titulo'][:40]}", f"meu:{r['chat_id']}")] for r in rows]
-    linhas.append(botoes_adicionar(context.bot))
-    linhas.append([B("🏠 Início", "menu")])
-    await tela(update, "📋 <b>Meus canais</b>\n\nToque para gerenciar:", InlineKeyboardMarkup(linhas))
+    linhas.append(botoes_adicionar(context.bot, lg))
+    linhas.append([B(T(lg, "inicio"), "menu")])
+    await tela(update, T(lg, "meus_t"), InlineKeyboardMarkup(linhas))
 
 
 def dono_ou_admin(update: Update, r) -> bool:
     return r is not None and (r["dono_id"] == update.effective_user.id or eh_admin(update))
 
 
-def ficha(r) -> str:
-    ultimo = r["ultimo_envio"][:16].replace("T", " ") if r["ultimo_envio"] else "ainda não"
+def ficha(r, lg: str = "pt") -> str:
+    ultimo = r["ultimo_envio"][:16].replace("T", " ") if r["ultimo_envio"] else T(lg, "ainda_nao")
     return (f"{icone(r)} <b>{esc(r['titulo'])}</b>\n\n"
-            f"Status: {status_de(r)}\n"
-            f"Categoria: {esc(r['categoria'])}\n"
-            f"Membros: {num(r['membros'])}\n"
-            f"Última vez na lista: {ultimo}")
+            + T(lg, "ficha", s=status_de(r, lg), c=esc(nome_cat(r["categoria"], lg)),
+                m=num(r["membros"]), u=ultimo))
 
 
 async def meu_canal(update: Update, chat_id: int) -> None:
+    lg = L(update)
     r = canal(chat_id)
     if not dono_ou_admin(update, r):
-        await tela(update, "❌ Não encontrado.", kb([B("📋 Meus canais", "meus")]))
+        await tela(update, T(lg, "nao_achado"), kb([B(T(lg, "b_meus"), "meus")]))
         return
     if r["bloqueado"]:
         acao = None
     elif r["ativo"]:
-        acao = [B("🚪 Remover canal", f"sair:{chat_id}")]
+        acao = [B(T(lg, "b_remover"), f"sair:{chat_id}")]
     else:
-        acao = [B("↩️ Voltar para a lista", f"volta:{chat_id}")]
-    await tela(update, ficha(r) + ("\n\n" + REGRA_SAIDA if r["ativo"] else ""), kb(
-        [U("🔗 Abrir", r["link"])],
-        [B("📂 Mudar categoria", f"setcat:{chat_id}")],
+        acao = [B(T(lg, "b_volta_lista"), f"volta:{chat_id}")]
+    await tela(update, ficha(r, lg) + ("\n\n" + T(lg, "regra_saida") if r["ativo"] else ""), kb(
+        [U(T(lg, "b_abrir"), r["link"])],
+        [B(T(lg, "b_mudar_cat"), f"setcat:{chat_id}")],
         acao,
-        [B("⬅️ Voltar", "meus"), B("🏠 Início", "menu")],
+        [B(T(lg, "voltar"), "meus"), B(T(lg, "inicio"), "menu")],
     ))
 
 
 # ================================================================ painel do dono
 
 
-def texto_dias() -> str:
+def texto_dias(lg: str = "pt") -> str:
     d = cfg("dias")
     if len(d) == 7:
-        return "todos os dias"
-    return ", ".join(DIAS[int(i)] for i in sorted(d)) or "nenhum dia"
+        return T(lg, "todos_dias")
+    return ", ".join(DIAS_L[lg][int(i)] for i in sorted(d)) or T(lg, "nenhum_dia")
 
 
 async def painel(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -673,7 +911,7 @@ async def painel(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         [B("📢 Canais do bot", "lst:c:0"), B("👥 Grupos do bot", "lst:g:0")],
         [B("🔄 Verificar links e nomes", "verif")],
         [B("👁️ Prévia da lista", "previa"), B("🧹 Excluir listas postadas", "limp")],
-        [B("✏️ Editar botões da lista", "ed")],
+        [B("✏️ Editar botões da lista", "ed"), B(f"📂 Categorias ({len(cats())})", "catadm")],
         [B("📣 Enviar anúncio", "anun"), B("📄 Exportar usuários", "exp")],
         [B("📊 Estatísticas", "stats"), B("⬅️ Menu inicial", "menu")],
     ))
@@ -1046,7 +1284,16 @@ async def botoes(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     elif cmd == "cats":
         await categorias(update, context)
     elif cmd == "cat":
-        await lista_categoria(update, int(args[0]), int(args[1]))
+        await lista_categoria(update, context, int(args[0]), int(args[1]))
+    elif cmd == "lang":
+        await tela_idioma(update)
+    elif cmd == "setlang" and args and args[0] in IDIOMAS:
+        u = update.effective_user
+        db.execute("INSERT OR IGNORE INTO usuarios (user_id, nome, username, criado_em) VALUES (?,?,?,?)",
+                   (u.id, u.full_name, u.username, agora().isoformat()))
+        db.execute("UPDATE usuarios SET idioma=? WHERE user_id=?", (args[0], u.id))
+        db.commit()
+        await menu(update, context)
     elif cmd == "pop":
         await populares(update, int(args[0]))
     elif cmd == "rec":
@@ -1062,35 +1309,67 @@ async def botoes(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     elif cmd in ("setcat", "pc", "sair", "sairok", "volta"):
         chat_id = int(args[0])
         r = canal(chat_id)
+        lg = L(update)
         if not dono_ou_admin(update, r):
-            await tela(update, "❌ Só o dono do canal pode fazer isso.", kb([B("🏠 Início", "menu")]))
+            await tela(update, T(lg, "so_dono"), kb([B(T(lg, "inicio"), "menu")]))
         elif cmd == "setcat":
-            await tela(update, f"📂 Categoria de <b>{esc(r['titulo'])}</b>:", teclado_categorias(chat_id))
+            await tela(update, T(lg, "cat_de", t=esc(r["titulo"])), teclado_categorias(chat_id, lg))
         elif cmd == "pc":
-            db.execute("UPDATE canais SET categoria=? WHERE chat_id=?", (CATEGORIAS[int(args[1])], chat_id))
-            db.commit()
+            c = cat_por_id(int(args[1]))
+            if c:
+                db.execute("UPDATE canais SET categoria=? WHERE chat_id=?", (c["nome"], chat_id))
+                db.commit()
             await meu_canal(update, chat_id)
         elif cmd == "sair":
-            await tela(update,
-                       f"🚪 <b>Remover {esc(r['titulo'])} da lista?</b>\n\n"
-                       "Eu apago a lista que está no seu canal agora, desativo o link de convite que criei "
-                       "e saio do canal. Seu canal deixa de aparecer nas listas e no site.\n\n"
-                       "Para voltar depois, é só me pôr de administrador de novo.",
-                       kb([B("✅ Sim, remover", f"sairok:{chat_id}")], [B("⬅️ Não, voltar", f"meu:{chat_id}")]))
+            await tela(update, T(lg, "sair_conf", t=esc(r["titulo"])),
+                       kb([B(T(lg, "b_sim_remover"), f"sairok:{chat_id}")],
+                          [B(T(lg, "b_nao_voltar"), f"meu:{chat_id}")]))
         elif cmd == "sairok":
             await remover_pelo_dono(bot, r)
-            await tela(update, f"✅ <b>{esc(r['titulo'])}</b> foi removido da lista e eu saí do canal.",
-                       kb([B("📋 Meus canais", "meus"), B("🏠 Início", "menu")]))
+            await tela(update, T(lg, "removido", t=esc(r["titulo"])),
+                       kb([B(T(lg, "b_meus"), "meus"), B(T(lg, "inicio"), "menu")]))
         elif cmd == "volta":
             ok, msg = await registrar(bot, chat_id, r["dono_id"])
             if ok:
                 await meu_canal(update, chat_id)
             else:
-                await tela(update, msg, kb([B("⬅️ Voltar", f"meu:{chat_id}")]))
+                await tela(update, msg, kb([B(T(lg, "voltar"), f"meu:{chat_id}")]))
 
     # ----- daqui para baixo, só o dono do bot
     elif not eh_admin(update):
-        await tela(update, "❌ Área só do dono do bot.", kb([B("🏠 Início", "menu")]))
+        lg = L(update)
+        await tela(update, T(lg, "area_dono"), kb([B(T(lg, "inicio"), "menu")]))
+
+    # categorias (criar, renomear, excluir)
+    elif cmd == "catadm":
+        await tela_cats_admin(update, context)
+    elif cmd == "catv":
+        await tela_cat_admin(update, context, int(args[0]))
+    elif cmd in ("catn", "cate"):
+        context.user_data["esperando"] = "catn" if cmd == "catn" else f"cate:{args[0]}"
+        await tela(update, "📂 <b>Nome da categoria</b>\n\nMande o nome em português. Se quiser, mande também "
+                           "em inglês e espanhol, separados por <b>|</b>:\n\n"
+                           "<code>🎓 Cursos | 🎓 Courses | 🎓 Cursos</code>\n\n"
+                           "Sem a tradução, quem usa em inglês ou espanhol vê o nome em português.",
+                   kb([B("✖️ Cancelar", "catadm" if cmd == "catn" else f"catv:{args[0]}")]))
+    elif cmd == "catx":
+        c = cat_por_id(int(args[0]))
+        destino = destino_exclusao(c) if c else None
+        if not c or not destino:
+            await tela(update, "⚠️ Precisa sobrar pelo menos uma categoria.", kb([B("⬅️ Categorias", "catadm")]))
+        else:
+            n = contar("SELECT COUNT(*) FROM canais WHERE categoria=?", c["nome"])
+            await tela(update, f"🗑️ <b>Excluir {esc(c['nome'])}?</b>\n\n"
+                               f"Os {n} canais dela vão para <b>{esc(destino)}</b>.",
+                       kb([B("✅ Sim, excluir", f"catxok:{c['id']}")], [B("⬅️ Não", f"catv:{c['id']}")]))
+    elif cmd == "catxok":
+        c = cat_por_id(int(args[0]))
+        destino = destino_exclusao(c) if c else None
+        if c and destino:
+            db.execute("UPDATE canais SET categoria=? WHERE categoria=?", (destino, c["nome"]))
+            db.execute("DELETE FROM categorias WHERE id=?", (c["id"],))
+            db.commit()
+        await tela_cats_admin(update, context)
     elif cmd == "adm":
         await painel(update, context)
     elif cmd == "cfg":
@@ -1218,10 +1497,10 @@ async def botoes(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         if r:
             if cmd == "ap":
                 db.execute("UPDATE canais SET aprovado=1 WHERE chat_id=?", (chat_id,))
-                await avisar(bot, r["dono_id"], f"✅ <b>{esc(r['titulo'])}</b> foi aprovado e já está na lista!")
+                await avisar(bot, r["dono_id"], T(lang_de(r["dono_id"]), "aprovado", t=esc(r["titulo"])))
             else:
                 db.execute("UPDATE canais SET ativo=0 WHERE chat_id=?", (chat_id,))
-                await avisar(bot, r["dono_id"], f"❌ <b>{esc(r['titulo'])}</b> não foi aprovado para a lista.")
+                await avisar(bot, r["dono_id"], T(lang_de(r["dono_id"]), "reprovado", t=esc(r["titulo"])))
             db.commit()
         await pendentes(update)
     elif cmd == "lst":
@@ -1317,6 +1596,31 @@ async def mensagem_privada(update: Update, context: ContextTypes.DEFAULT_TYPE) -
             campos["emoji_id"] = emoji_id
         salvar_ajuste(ch, **campos)
         await tela_editar_botao(update, context, ch)
+    elif esperando == "catn" or esperando.startswith("cate:"):
+        partes = [" ".join(x.split())[:40] for x in texto.split("|")]
+        nome = partes[0] if partes else ""
+        if not nome:
+            await msg.reply_text("Mande o nome da categoria, ou toque em Cancelar.")
+            return
+        en = partes[1] if len(partes) > 1 and partes[1] else None
+        es = partes[2] if len(partes) > 2 and partes[2] else None
+        velha = cat_por_id(int(esperando[5:])) if esperando.startswith("cate:") else None
+        outra = db.execute("SELECT id FROM categorias WHERE nome=?", (nome,)).fetchone()
+        if outra and (not velha or outra[0] != velha["id"]):
+            await msg.reply_text("❌ Já existe uma categoria com esse nome. Mande outro:")
+            return
+        context.user_data.pop("esperando")
+        if velha:
+            db.execute("UPDATE categorias SET nome=?, en=?, es=? WHERE id=?", (nome, en, es, velha["id"]))
+            db.execute("UPDATE canais SET categoria=? WHERE categoria=?", (nome, velha["nome"]))
+            db.commit()
+            await tela_cat_admin(update, context, velha["id"])
+        else:
+            db.execute("INSERT INTO categorias (id, nome, en, es) VALUES "
+                       "((SELECT COALESCE(MAX(id), -1) + 1 FROM categorias),?,?,?)", (nome, en, es))
+            db.commit()
+            await msg.reply_text(f"✅ Categoria {nome} criada.")
+            await tela_cats_admin(update, context)
     elif esperando.startswith("edl:"):
         url = texto.strip()
         if not re.match(r"https?://\S+$", url):
@@ -1439,18 +1743,19 @@ async def cmd_publicar(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
 
 
 async def cmd_add(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    lg = L(update)
     if not context.args:
-        await update.message.reply_text("Use: /add @seucanal")
+        await update.message.reply_text(T(lg, "add_uso"))
         return
     user = update.effective_user
     try:
         chat = await context.bot.get_chat(context.args[0])
         membro = await context.bot.get_chat_member(chat.id, user.id)
     except TelegramError as e:
-        await update.message.reply_text(f"❌ Não achei: {e.message}")
+        await update.message.reply_text(T(lg, "add_naoachei", e=e.message))
         return
     if membro.status not in (ChatMemberStatus.ADMINISTRATOR, ChatMemberStatus.OWNER) and not eh_admin(update):
-        await update.message.reply_text("❌ Só um administrador do canal pode inscrevê-lo.")
+        await update.message.reply_text(T(lg, "add_soadmin"))
         return
     ok, msg = await registrar(context.bot, chat.id, user.id)
     await pos_registro(context.bot, chat.id, user.id, ok, msg)
@@ -1534,8 +1839,8 @@ async def buscar_global(termo: str) -> list[dict]:
 
 def resultado_inline(rid: str, titulo: str, username: str | None, link: str,
                      membros, canal_: bool, extra: str = "",
-                     capa: str | None = None) -> InlineQueryResultArticle:
-    quem = "inscritos" if canal_ else "membros"
+                     capa: str | None = None, lg: str = "pt") -> InlineQueryResultArticle:
+    quem = T(lg, "inscritos" if canal_ else "membros")
     qtd = f"[{num(membros)} {quem}]" if membros else ""
     desc = " ".join(x for x in (f"@{username}" if username else "", qtd, extra) if x)
     return InlineQueryResultArticle(
@@ -1547,7 +1852,7 @@ def resultado_inline(rid: str, titulo: str, username: str | None, link: str,
             f"{'📢' if canal_ else '👥'} <b>{esc(titulo)}</b>\n{esc(desc)}\n{link}",
             parse_mode=ParseMode.HTML,
         ),
-        reply_markup=kb([U("➡️ Entrar", link)]),
+        reply_markup=kb([U(T(lg, "b_entrar"), link)]),
     )
 
 
@@ -1561,7 +1866,8 @@ def buscar_cadastrados(termo: str, limite: int = 50) -> list:
     palavras = sem_acento(termo).replace("#", " ").replace("@", " ").split()
     achados = []
     for r in db.execute(f"SELECT * FROM canais WHERE {NA_LISTA} ORDER BY membros DESC").fetchall():
-        base = sem_acento(" ".join((r["titulo"] or "", r["categoria"] or "", r["link"] or "",
+        base = sem_acento(" ".join((r["titulo"] or "", r["categoria"] or "", nome_cat(r["categoria"], "en"),
+                                    nome_cat(r["categoria"], "es"), r["link"] or "",
                                     tags_canal(r["titulo"] or "", maximo=20))))
         if all(re.search(r"(?<!\w)" + re.escape(p), base) for p in palavras):  # início de palavra
             achados.append(r)
@@ -1570,6 +1876,8 @@ def buscar_cadastrados(termo: str, limite: int = 50) -> list:
 
 async def inline(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     termo = update.inline_query.query.strip()[:64]
+    quem = update.inline_query.from_user
+    lg = lang_de(quem.id, quem.language_code)
     rows = buscar_cadastrados(termo)
     resultados, vistos = [], set()
     for r in rows:  # os da lista vêm primeiro, com ⭐
@@ -1577,14 +1885,14 @@ async def inline(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         vistos.add((u or "").lower())
         resultados.append(resultado_inline(f"l{r['chat_id']}", r["titulo"], u, r["link"],
                                            r["membros"], r["tipo"] == ChatType.CHANNEL, "⭐",
-                                           WEB_URL + FOTOS[r["chat_id"]] if r["chat_id"] in FOTOS else None))
+                                           WEB_URL + FOTOS[r["chat_id"]] if r["chat_id"] in FOTOS else None, lg))
     for g in await buscar_global(termo):
         if g["username"].lower() in vistos or len(resultados) >= 50:
             continue
         vistos.add(g["username"].lower())
         resultados.append(resultado_inline(f"g{g['id']}", g["titulo"], g["username"],
-                                           f"https://t.me/{g['username']}", g["membros"], g["canal"]))
-    rotulo = f'Canais e grupos: "{termo}"' if termo else "Canais da lista"
+                                           f"https://t.me/{g['username']}", g["membros"], g["canal"], lg=lg))
+    rotulo = T(lg, "inline_busca", t=termo) if termo else T(lg, "inline_lista")
     await update.inline_query.answer(resultados[:50], cache_time=300,
                                      button=InlineQueryResultsButton(rotulo[:64], start_parameter="lista"))
 
@@ -1624,6 +1932,38 @@ def montar_teclado(bot, escolhidos) -> InlineKeyboardMarkup:
                 linha[j] = InlineKeyboardButton(b.text, url=b.url, style=cor,
                                                 icon_custom_emoji_id=a["emoji_id"] or None)
     return InlineKeyboardMarkup(grade + [rodape])
+
+
+async def tela_cats_admin(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    context.user_data.pop("esperando", None)
+    cont = dict(db.execute("SELECT categoria, COUNT(*) FROM canais GROUP BY categoria").fetchall())
+    linhas = [[B(f"{c['nome']} ({cont.get(c['nome'], 0)})", f"catv:{c['id']}")] for c in cats()]
+    linhas.append([B("➕ Nova categoria", "catn")])
+    linhas.append([B("⬅️ Painel", "adm")])
+    await tela(update, "📂 <b>Categorias</b>\n\nToque numa para trocar os nomes ou excluir. "
+                       "O número é quantos canais estão nela.", InlineKeyboardMarkup(linhas))
+
+
+async def tela_cat_admin(update: Update, context: ContextTypes.DEFAULT_TYPE, i: int) -> None:
+    context.user_data.pop("esperando", None)
+    c = cat_por_id(i)
+    if not c:
+        await tela_cats_admin(update, context)
+        return
+    n = contar("SELECT COUNT(*) FROM canais WHERE categoria=?", c["nome"])
+    await tela(update, f"📂 <b>{esc(c['nome'])}</b>\n\n"
+                       f"🇧🇷 {esc(c['nome'])}\n🇺🇸 {esc(c['en'] or c['nome'])}\n🇪🇸 {esc(c['es'] or c['nome'])}\n\n"
+                       f"Canais nela: {n}",
+               kb([B("✏️ Trocar nomes", f"cate:{i}")], [B("🗑️ Excluir", f"catx:{i}")],
+                  [B("⬅️ Categorias", "catadm")]))
+
+
+def destino_exclusao(c) -> str | None:
+    """Para onde vão os canais da categoria excluída: 📦 Outros, ou a primeira que sobrar."""
+    outras = [x["nome"] for x in cats() if x["id"] != c["id"]]
+    if not outras:
+        return None
+    return next((x for x in outras if "Outros" in x), outras[0])
 
 
 FIXOS = {"add": "➕ Adicione seu canal", "mais": "📂 Ver mais"}
@@ -1805,16 +2145,6 @@ async def apagar_envios(bot, tudo: bool = False) -> int:
     return len(rows)
 
 
-AVISO_SAIDA = ("⚠️ <b>{titulo}</b> foi removido da lista de divulgação.\n\n"
-               "Motivo: {motivo}\n\n"
-               "A partir de agora o link do seu canal deixa de aparecer nas listas e no site"
-               "{convite}. Para voltar, fale com o suporte.")
-
-
-REGRA_SAIDA = ("ℹ️ Para sair, use 🚪 Remover canal em 📋 Meus canais. Se você me tirar da administração "
-               "ou apagar a lista antes da hora, o canal sai da lista sozinho.")
-
-
 async def remover_pelo_dono(bot, r) -> None:
     """O dono pediu para sair: apaga a lista do canal, desativa o convite, sai do canal e avisa você."""
     chat_id = r["chat_id"]
@@ -1840,10 +2170,12 @@ async def remover_pelo_dono(bot, r) -> None:
 
 
 async def tirar_da_lista(bot, chat_id: int, motivo: str, motivo_admin: str) -> None:
-    """Remove o canal, desativa o link de convite criado pelo bot e avisa o dono e você."""
+    """Remove o canal, desativa o link de convite criado pelo bot e avisa o dono e você.
+    motivo = chave do texto (mot_admin, mot_apagou), dito no idioma do dono."""
     r = canal(chat_id)
     if not r or not r["ativo"]:
         return
+    lg = lang_de(r["dono_id"])
     db.execute("UPDATE canais SET ativo=0 WHERE chat_id=?", (chat_id,))
     db.execute("DELETE FROM envios WHERE chat_id=?", (chat_id,))
     db.commit()
@@ -1851,13 +2183,12 @@ async def tirar_da_lista(bot, chat_id: int, motivo: str, motivo_admin: str) -> N
     if r["link"] and "/+" in r["link"]:  # link de convite (canal privado), não o @ público
         try:
             await bot.revoke_chat_invite_link(chat_id, r["link"])
-            convite = ", e o link de convite que eu criei foi desativado"
+            convite = T(lg, "convite_off")
         except TelegramError:
             pass  # o link não foi criado pelo bot ou o bot já saiu
     sup = url_suporte()
-    await avisar(bot, r["dono_id"],
-                 AVISO_SAIDA.format(titulo=esc(r["titulo"]), motivo=motivo, convite=convite),
-                 kb([U("📞 Suporte", sup)]) if sup else None)
+    await avisar(bot, r["dono_id"], T(lg, "aviso_saida", t=esc(r["titulo"]), m=T(lg, motivo), c=convite),
+                 kb([U(T(lg, "b_suporte"), sup)]) if sup else None)
     await avisar_admin(bot, f"🚫 {icone(r)} <b>{esc(r['titulo'])}</b> saiu da lista: {motivo_admin}",
                        kb([B("↩️ Ver canal", f"cadm:{chat_id}")]))
     log.info("Saiu da lista (%s): %s", motivo_admin, r["titulo"])
@@ -1882,9 +2213,7 @@ async def job_vigia(context: ContextTypes.DEFAULT_TYPE) -> None:
                 continue  # "not modified" = a lista está lá
             if not db.execute("SELECT 1 FROM envios WHERE rowid=?", (r["rowid"],)).fetchone():
                 continue  # o próprio bot apagou neste meio-tempo
-            await tirar_da_lista(bot, r["chat_id"],
-                                 "a lista foi apagada do canal antes da hora, sem autorização.",
-                                 "apagou a lista antes da hora.")
+            await tirar_da_lista(bot, r["chat_id"], "mot_apagou", "apagou a lista antes da hora.")
         except TelegramError:
             continue  # sem acesso: a saída do bot é tratada em mudou_status
         await asyncio.sleep(0.2)
@@ -2025,10 +2354,8 @@ async def impulsionar(bot, canais: list, apagar_em: str) -> list[tuple[str, str]
         db.execute("INSERT INTO envios VALUES (?,?,?,NULL)", (d["chat_id"], msg.message_id, apagar_em))
         db.commit()
         feitos.append((a["titulo"], d["titulo"]))
-        await avisar(bot, a["dono_id"],
-                     f"🚀 Seu canal <b>{esc(a['titulo'])}</b> foi impulsionado no canal "
-                     f"<a href=\"{esc(d['link'])}\">{esc(d['titulo'])}</a> "
-                     f"(👥 {num(d['membros'])}).")
+        await avisar(bot, a["dono_id"], T(lang_de(a["dono_id"]), "impulso", a=esc(a["titulo"]),
+                                          l=esc(d["link"]), d=esc(d["titulo"]), n=num(d["membros"])))
         await asyncio.sleep(0.1)
     return feitos
 
@@ -2058,8 +2385,7 @@ async def fazer_envio(bot) -> str:
             continue
         if eu.status != ChatMemberStatus.ADMINISTRATOR:
             db.execute("UPDATE canais SET ativo=0 WHERE chat_id=?", (c["chat_id"],))
-            await avisar(bot, c["dono_id"],
-                         f"⚠️ <b>{esc(c['titulo'])}</b> saiu da lista: não sou mais administrador.")
+            await avisar(bot, c["dono_id"], T(lang_de(c["dono_id"]), "nao_admin", t=esc(c["titulo"])))
             continue
         db.execute("UPDATE canais SET membros=? WHERE chat_id=?", (membros, c["chat_id"]))
         if membros < minimo:
@@ -2158,7 +2484,7 @@ def dados_site(bot, fotos: dict | None = None) -> dict:
                 "adicionar_grupo": f"{base}?startgroup&admin=delete_messages+pin_messages+invite_users",
                 "aceita": cfg("aceita")},
         "horarios": cfg("horarios"),
-        "categorias": CATEGORIAS,
+        "categorias": [c["nome"] for c in cats()],
         "canais": canais,
     }
 
