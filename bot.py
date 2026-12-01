@@ -23,6 +23,7 @@ from telegram import (
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     InlineQueryResultArticle,
+    MessageEntity,
     InlineQueryResultsButton,
     InputTextMessageContent,
     LinkPreviewOptions,
@@ -105,6 +106,10 @@ db.executescript(
     CREATE TABLE IF NOT EXISTS textos (id INTEGER PRIMARY KEY AUTOINCREMENT, texto TEXT, md TEXT);
     """
 )
+db.execute("CREATE TABLE IF NOT EXISTS botoes (chave TEXT PRIMARY KEY, rotulo TEXT, cor TEXT, "
+           "emoji_id TEXT, url TEXT)")
+db.execute("INSERT OR IGNORE INTO botoes (chave, url) VALUES ('mais', 'https://t.me/addlist/jCBNrJ0sk5YyYmQx')")
+db.commit()
 _cols = {r[1] for r in db.execute("PRAGMA table_info(canais)")}
 if "teclado" not in {r[1] for r in db.execute("PRAGMA table_info(envios)")}:
     db.execute("ALTER TABLE envios ADD COLUMN teclado TEXT")
@@ -666,6 +671,7 @@ async def painel(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         [B("📢 Canais do bot", "lst:c:0"), B("👥 Grupos do bot", "lst:g:0")],
         [B("🔄 Verificar links e nomes", "verif")],
         [B("👁️ Prévia da lista", "previa"), B("🧹 Excluir listas postadas", "limp")],
+        [B("✏️ Editar botões da lista", "ed")],
         [B("📣 Enviar anúncio", "anun"), B("📄 Exportar usuários", "exp")],
         [B("📊 Estatísticas", "stats"), B("⬅️ Menu inicial", "menu")],
     ))
@@ -1152,6 +1158,34 @@ async def botoes(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             aplicar_giro()
             await tela_textos(update, context)
 
+    # editar botões da lista
+    elif cmd == "ed":
+        await tela_editar_botoes(update, context)
+    elif cmd == "edb":
+        await tela_editar_botao(update, context, resto)
+    elif cmd == "edn":
+        context.user_data["esperando"] = f"edn:{resto}"
+        await tela(update, "✏️ <b>Novo nome do botão</b>\n\nMande o texto. Para um emoji animado, "
+                           "comece com ele (ex.: 🔥 Free Kindle Books): o primeiro emoji animado "
+                           "vira o ícone do botão.",
+                   kb([B("✖️ Cancelar", f"edb:{resto}")]))
+    elif cmd == "edc":
+        ordem = list(CORES_BOTAO)
+        atual = (ajustes_botoes().get(resto) or {}).get("cor") or ""
+        salvar_ajuste(resto, cor=ordem[(ordem.index(atual) + 1) % len(ordem)] or None)
+        await tela_editar_botao(update, context, resto)
+    elif cmd == "ede":
+        salvar_ajuste(resto, emoji_id=None)
+        await tela_editar_botao(update, context, resto)
+    elif cmd == "edl":
+        context.user_data["esperando"] = f"edl:{resto}"
+        await tela(update, "🔗 <b>Link do botão</b>\n\nMande o link (https://...).",
+                   kb([B("✖️ Cancelar", f"edb:{resto}")]))
+    elif cmd == "edr":
+        db.execute("DELETE FROM botoes WHERE chave=?", (resto,))
+        db.commit()
+        await tela_editar_botao(update, context, resto)
+
     # links avulsos
     elif cmd == "bts":
         await tela_links(update, context)
@@ -1263,6 +1297,32 @@ async def mensagem_privada(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         n = contar("SELECT COUNT(*) FROM usuarios")
         await msg.reply_text(f"👆 Enviar este anúncio para {n} usuários?",
                              reply_markup=kb([B("✅ Enviar", "anok"), B("✖️ Cancelar", "adm")]))
+    elif esperando.startswith("edn:"):
+        ch = esperando[4:]
+        emoji_id, rotulo = None, texto
+        for ent in msg.entities or []:
+            if ent.type == MessageEntity.CUSTOM_EMOJI:
+                emoji_id = ent.custom_emoji_id
+                rotulo = rotulo.replace(msg.parse_entity(ent), "", 1)
+                break
+        rotulo = " ".join(rotulo.split())[:64]
+        if not rotulo and not emoji_id:
+            await msg.reply_text("Mande o texto do botão, ou toque em Cancelar.")
+            return
+        context.user_data.pop("esperando")
+        campos = {"rotulo": rotulo} if rotulo else {}
+        if emoji_id:
+            campos["emoji_id"] = emoji_id
+        salvar_ajuste(ch, **campos)
+        await tela_editar_botao(update, context, ch)
+    elif esperando.startswith("edl:"):
+        url = texto.strip()
+        if not re.match(r"https?://\S+$", url):
+            await msg.reply_text("❌ Mande um link começando com https://")
+            return
+        context.user_data.pop("esperando")
+        salvar_ajuste(esperando[4:], url=url)
+        await tela_editar_botao(update, context, esperando[4:])
     elif esperando == "link":
         valor, erro = validar_link(texto)
         if erro:
@@ -1536,19 +1596,111 @@ def montar_teclado(bot, escolhidos) -> InlineKeyboardMarkup:
     corte = {1: 60, 2: 28, 3: 18}
     links = db.execute("SELECT * FROM links ORDER BY id").fetchall()
     # links avulsos entram na mesma grade, no mesmo número de colunas
-    itens_ = ([(l["texto"], l["url"]) for l in links if l["posicao"] == "topo"]
-              + [(c["titulo"], c["link"]) for c in escolhidos]
-              + [(l["texto"], l["url"]) for l in links if l["posicao"] != "topo"])
-    grade, i, k = [], 0, 0
+    aj = ajustes_botoes()
+    itens_ = ([(f"l{l['id']}", l["texto"], l["url"]) for l in links if l["posicao"] == "topo"]
+              + [(f"c{c['chat_id']}", c["titulo"], c["link"]) for c in escolhidos]
+              + [(f"l{l['id']}", l["texto"], l["url"]) for l in links if l["posicao"] != "topo"])
+    grade, chaves, i, k = [], [], 0, 0
     while i < len(itens_):
         w = larguras[k % len(larguras)]
-        grade.append([U(t[:corte[w]], u) for t, u in itens_[i:i + w]])
+        bloco = itens_[i:i + w]
+        grade.append([U(((aj.get(ch) or {}).get("rotulo") or t)[:corte[w]], u) for ch, t, u in bloco])
+        chaves.append([ch for ch, _, _ in bloco])
         i, k = i + w, k + 1
-    rodape = [U("➕ Adicione seu canal", f"https://t.me/{bot.username}?start=lista")]
+    rodape = [U(rotulo_fixo("add", aj), f"https://t.me/{bot.username}?start=lista")]
+    chaves_rod = ["add"]
     if ligado("ver_mais"):
-        rodape.append(U("📂 Ver mais", WEB_URL))
+        rodape.append(U(rotulo_fixo("mais", aj), (aj.get("mais") or {}).get("url") or WEB_URL))
+        chaves_rod.append("mais")
     pintar(grade, rodape)
+    for linha, chs in zip(grade + [rodape], chaves + [chaves_rod]):
+        for j, ch in enumerate(chs):
+            a = aj.get(ch)
+            if a and (a["cor"] or a["emoji_id"]):
+                b = linha[j]
+                cor = b.style if not a["cor"] else (None if a["cor"] == "none" else a["cor"])
+                linha[j] = InlineKeyboardButton(b.text, url=b.url, style=cor,
+                                                icon_custom_emoji_id=a["emoji_id"] or None)
     return InlineKeyboardMarkup(grade + [rodape])
+
+
+FIXOS = {"add": "➕ Adicione seu canal", "mais": "📂 Ver mais"}
+CORES_BOTAO = {"": "🎨 Automática", "primary": "🔵 Azul", "success": "🟢 Verde",
+               "danger": "🔴 Vermelha", "none": "⚪ Sem cor"}
+
+
+def ajustes_botoes() -> dict:
+    return {r["chave"]: dict(r) for r in db.execute("SELECT * FROM botoes").fetchall()}
+
+
+def rotulo_fixo(chave: str, aj: dict | None = None) -> str:
+    return ((aj if aj is not None else ajustes_botoes()).get(chave) or {}).get("rotulo") or FIXOS[chave]
+
+
+def original_botao(chave: str) -> str | None:
+    if chave in FIXOS:
+        return FIXOS[chave]
+    if chave.startswith("c"):
+        r = canal(int(chave[1:]))
+        return r["titulo"] if r else None
+    r = db.execute("SELECT texto FROM links WHERE id=?", (int(chave[1:]),)).fetchone()
+    return r["texto"] if r else None
+
+
+def sem_icones(teclado: InlineKeyboardMarkup) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([[InlineKeyboardButton(b.text, url=b.url, style=b.style) for b in l]
+                                 for l in teclado.inline_keyboard])
+
+
+async def tela_editar_botoes(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    context.user_data.pop("esperando", None)
+    aj = ajustes_botoes()
+    links = db.execute("SELECT * FROM links ORDER BY id").fetchall()
+    canais_ = db.execute(f"SELECT * FROM canais WHERE {NA_LISTA} ORDER BY membros DESC").fetchall()
+    itens_ = ([(f"l{l['id']}", l["texto"]) for l in links if l["posicao"] == "topo"]
+              + [(f"c{c['chat_id']}", c["titulo"]) for c in canais_]
+              + [(f"l{l['id']}", l["texto"]) for l in links if l["posicao"] != "topo"]
+              + [(k, v) for k, v in FIXOS.items()])
+    linhas = []
+    for ch, t in itens_[:90]:
+        a = aj.get(ch) or {}
+        mexido = any(a.get(x) for x in ("rotulo", "cor", "emoji_id")) or (ch == "mais" and a.get("url"))
+        linhas.append([B(f"{'✏️ ' if mexido else ''}{(a.get('rotulo') or t)[:50]}", f"edb:{ch}")])
+    linhas.append([B("👁️ Prévia da lista", "previa"), B("⬅️ Painel", "adm")])
+    await tela(update, "✏️ <b>Botões da lista</b>\n\nToque num botão para trocar o nome, a cor, "
+                       "pôr um emoji animado ou (no Ver mais) o link. ✏️ = já editado.",
+               InlineKeyboardMarkup(linhas))
+
+
+async def tela_editar_botao(update: Update, context: ContextTypes.DEFAULT_TYPE, ch: str) -> None:
+    context.user_data.pop("esperando", None)
+    orig = original_botao(ch)
+    if orig is None:
+        await tela(update, "Botão não encontrado.", kb([B("⬅️ Botões da lista", "ed")]))
+        return
+    a = ajustes_botoes().get(ch) or {}
+    texto = (f"✏️ <b>{esc(a.get('rotulo') or orig)}</b>\n\n"
+             f"Original: {esc(orig)}\n"
+             f"Cor: {CORES_BOTAO[a.get('cor') or '']}\n"
+             f"Emoji animado: {'sim' if a.get('emoji_id') else 'não'}")
+    if ch == "mais":
+        texto += f"\nLink: {esc(a.get('url') or WEB_URL)}"
+    linhas = [
+        [B("✏️ Trocar nome / emoji", f"edn:{ch}")],
+        [B(f"Cor: {CORES_BOTAO[a.get('cor') or '']} (trocar)", f"edc:{ch}")],
+        [B("🗑️ Tirar emoji animado", f"ede:{ch}")] if a.get("emoji_id") else None,
+        [B("🔗 Trocar link", f"edl:{ch}")] if ch == "mais" else None,
+        [B("↩️ Voltar ao original", f"edr:{ch}")] if a else None,
+        [B("👁️ Prévia da lista", "previa"), B("⬅️ Botões da lista", "ed")],
+    ]
+    await tela(update, texto, kb(*linhas))
+
+
+def salvar_ajuste(ch: str, **campos) -> None:
+    db.execute("INSERT OR IGNORE INTO botoes (chave) VALUES (?)", (ch,))
+    for k, v in campos.items():
+        db.execute(f"UPDATE botoes SET {k}=? WHERE chave=?", (v, ch))
+    db.commit()
 
 
 def pintar(grade: list, rodape: list) -> None:
@@ -1596,6 +1748,16 @@ async def mandar_rica(bot, chat_id: int, teclado):
 
 
 async def mandar_lista(bot, chat_id: int, teclado):
+    try:
+        return await _mandar_lista(bot, chat_id, teclado)
+    except BadRequest as e:
+        if "emoji" not in str(e).lower():
+            raise
+        log.warning("Emoji animado do botão recusado em %s: %s", chat_id, e)
+        return await _mandar_lista(bot, chat_id, sem_icones(teclado))
+
+
+async def _mandar_lista(bot, chat_id: int, teclado):
     if ligado("rico"):
         try:
             return await mandar_rica(bot, chat_id, teclado)
@@ -1622,7 +1784,7 @@ async def previa(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     vez = (f"capa {nc} de {tc}" if tc else "sem capa") + f" · texto {nt} de {tt}"
     await chat.send_message(f"👆 Assim sai a próxima lista ({vez}; {len(rows)} canais, "
                             f"arrumação {LAYOUTS[cfg('colunas')]}).",
-                            reply_markup=kb([B("⬅️ Painel", "adm")]))
+                            reply_markup=kb([B("✏️ Editar botões", "ed"), B("⬅️ Painel", "adm")]))
 
 
 async def apagar_envios(bot, tudo: bool = False) -> int:
