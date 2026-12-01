@@ -158,9 +158,15 @@ PADRAO = {
     "inicio": "",
     "suporte": "",
     "giro": "0",
+    "capa_modo": "rodizio",
+    "capa_fixa": "",
     "impulsos": "3",
 }
 MAX_ROD = 10  # capas e textos guardados para o rodízio
+# arrumação dos botões: largura de cada linha, repetida até acabar ("1-4" = 1, 2x2, 1, 2x2...)
+LAYOUTS = {"1": "1 coluna", "2": "2 colunas", "3": "3 colunas", "1-4": "1 · 4 · 1", "1-2": "1 · 2 · 1"}
+PADRAO_LINHAS = {"1": [1], "2": [2], "3": [3], "1-4": [1, 2, 2], "1-2": [1, 2]}
+CAPA_MODOS = {"rodizio": "🔁 Rodízio", "fixa": "📌 Capa fixa", "sorteio": "🎲 Sortear"}
 
 
 def itens(tabela: str):
@@ -171,8 +177,15 @@ def aplicar_giro() -> tuple[int, int, int, int]:
     """Põe como atuais a capa e o texto da vez. Devolve (capa nº, de quantas, texto nº, de quantos)."""
     n = int(cfg("giro") or 0)
     caps, txts = itens("capas"), itens("textos")
+    modo = cfg("capa_modo")
+    fixa = [c for c in caps if str(c["id"]) == cfg("capa_fixa")]
     if caps:
-        c = caps[n % len(caps)]
+        if modo == "fixa" and fixa:
+            c = fixa[0]
+        elif modo == "sorteio":
+            c = random.choice(caps)
+        else:
+            c = caps[n % len(caps)]
         set_cfg("midia", c["file_id"])
         set_cfg("midia_tipo", c["tipo"])
     else:
@@ -182,7 +195,7 @@ def aplicar_giro() -> tuple[int, int, int, int]:
         t = txts[n % len(txts)]
         set_cfg("descricao", t["texto"])
         set_cfg("descricao_md", t["md"] or "")
-    return (n % len(caps) + 1 if caps else 0, len(caps), n % len(txts) + 1 if txts else 0, len(txts))
+    return (caps.index(c) + 1 if caps else 0, len(caps), n % len(txts) + 1 if txts else 0, len(txts))
 NA_LISTA = "ativo=1 AND aprovado=1 AND bloqueado=0"
 
 
@@ -619,7 +632,7 @@ async def painel(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         f"⏳ Aguardando aprovação: {pend}\n\n"
         f"🧭 Aceita: {ACEITA[cfg('aceita')]}\n"
         f"👥 Mínimo de inscritos: {cfg('minimo')}\n"
-        f"🔢 Botões por lista: {cfg('maximo')} · ▦ Colunas: {cfg('colunas')}\n"
+        f"🔢 Botões por lista: {cfg('maximo')} · ▦ Arrumação: {LAYOUTS[cfg('colunas')]}\n"
         f"🔀 Organização: {ORDEM[cfg('ordem')]}\n"
         f"🕒 Horários: {cfg('horarios')}\n"
         f"📅 Dias: {texto_dias()}\n"
@@ -632,7 +645,7 @@ async def painel(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         [B(f"🧭 Aceita: {ACEITA[cfg('aceita')]}", "cy:aceita")],
         [B("🕒 Horários", "cfg:horarios"), B("📅 Dias da semana", "dias")],
         [B("👥 Mín. inscritos", "cfg:minimo"), B("🔢 Botões por lista", "cfg:maximo")],
-        [B(f"▦ Colunas: {cfg('colunas')}", "cy:colunas"), B(f"🔀 {ORDEM[cfg('ordem')]}", "cy:ordem")],
+        [B(f"▦ {LAYOUTS[cfg('colunas')]}", "cy:colunas"), B(f"🔀 {ORDEM[cfg('ordem')]}", "cy:ordem")],
         [B(f"📌 Fixar: {sim('fixar')}", "tg:fixar"), B(f"🔒 Proteger: {sim('proteger')}", "tg:proteger")],
         [B(f"📝 Textos ({len(itens('textos'))}/{MAX_ROD})", "txts"),
          B(f"🖼️ Capas ({len(itens('capas'))}/{MAX_ROD})", "caps")],
@@ -750,13 +763,21 @@ async def tela_capas(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
         context.user_data.pop("esperando", None)
     else:
         context.user_data["esperando"] = "capa"  # fica ouvindo: dá para mandar várias de uma vez
+    modo = cfg("capa_modo")
+    fixa = next((i for i, r in enumerate(caps, 1) if str(r["id"]) == cfg("capa_fixa")), 0)
+    explica = {"rodizio": "A cada lista nova entra a próxima capa da fila, e depois da última volta para a primeira.",
+               "fixa": (f"Toda lista sai com a capa {fixa}." if fixa else
+                        "Nenhuma capa fixa escolhida: abra uma capa e toque em 📌 Usar sempre esta."),
+               "sorteio": "A cada lista nova o bot sorteia uma das capas."}[modo]
     texto = ("🖼️ <b>Capas da lista</b>\n\n"
-             "A cada lista nova entra a próxima capa da fila, e depois da última volta para a primeira.\n\n"
+             f"Modo: <b>{CAPA_MODOS[modo]}</b>. {explica}\n\n"
              + (f"{len(caps)} de {MAX_ROD} capas. " if caps else "Nenhuma capa: a lista sai só com texto. ")
              + ("Cheio: apague uma para pôr outra." if cheio else
                 "👉 Mande aqui fotos, vídeos ou GIFs (pode mandar várias de uma vez)."))
-    botoes = [B(f"{i}. {TIPOS.get(r['tipo'], '🖼️')}", f"capv:{r['id']}") for i, r in enumerate(caps, 1)]
-    linhas = [botoes[i:i + 2] for i in range(0, len(botoes), 2)]
+    botoes = [B(f"{i}. {TIPOS.get(r['tipo'], '🖼️')}" + (" 📌" if i == fixa and modo == "fixa" else ""),
+                f"capv:{r['id']}") for i, r in enumerate(caps, 1)]
+    linhas = [[B(f"Modo: {CAPA_MODOS[modo]} (trocar)", "capmodo")]]
+    linhas += [botoes[i:i + 2] for i in range(0, len(botoes), 2)]
     linhas.append([B("⬅️ Painel", "adm")])
     await tela(update, texto, InlineKeyboardMarkup(linhas))
 
@@ -768,8 +789,9 @@ async def ver_capa(update: Update, context: ContextTypes.DEFAULT_TYPE, capa_id: 
         return
     enviar = {"video": context.bot.send_video, "animation": context.bot.send_animation}.get(
         r["tipo"], context.bot.send_photo)
-    await enviar(update.effective_chat.id, r["file_id"], caption="👆 Esta capa está no rodízio.",
-                 reply_markup=kb([B("🗑️ Apagar esta capa", f"capx:{capa_id}")], [B("⬅️ Capas", "caps")]))
+    await enviar(update.effective_chat.id, r["file_id"], caption="👆 Uma das capas da lista.",
+                 reply_markup=kb([B("📌 Usar sempre esta", f"capfix:{capa_id}")],
+                                 [B("🗑️ Apagar esta capa", f"capx:{capa_id}")], [B("⬅️ Capas", "caps")]))
 
 
 async def tela_textos(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -1054,7 +1076,7 @@ async def botoes(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         set_cfg(args[0], "0" if ligado(args[0]) else "1")
         await painel(update, context)
     elif cmd == "cy":
-        opcoes = {"aceita": list(ACEITA), "colunas": ["1", "2", "3"], "ordem": list(ORDEM),
+        opcoes = {"aceita": list(ACEITA), "colunas": list(LAYOUTS), "ordem": list(ORDEM),
                   "cores": list(CORES), "impulsos": ["0", "1", "3", "5", "10"]}[args[0]]
         atual = cfg(args[0])
         set_cfg(args[0], opcoes[(opcoes.index(atual) + 1) % len(opcoes)])
@@ -1077,6 +1099,15 @@ async def botoes(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         await tela_capas(update, context)
     elif cmd == "capv":
         await ver_capa(update, context, int(args[0]))
+    elif cmd == "capmodo":
+        modos = list(CAPA_MODOS)
+        set_cfg("capa_modo", modos[(modos.index(cfg("capa_modo")) + 1) % len(modos)])
+        await tela_capas(update, context)
+    elif cmd == "capfix":
+        set_cfg("capa_fixa", args[0])
+        set_cfg("capa_modo", "fixa")
+        await update.effective_chat.send_message("📌 Pronto: toda lista sai com esta capa.")
+        await tela_capas(update, context)
     elif cmd == "capx":
         db.execute("DELETE FROM capas WHERE id=?", (int(args[0]),))
         db.commit()
@@ -1470,15 +1501,19 @@ async def inline(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 def montar_teclado(bot, escolhidos) -> InlineKeyboardMarkup:
-    """Lista em 1, 2 ou 3 colunas + links avulsos + botões fixos."""
-    col = int(cfg("colunas"))
-    corte = {1: 60, 2: 28, 3: 18}[col]
+    """Lista na arrumação escolhida (colunas ou 1·4·1 / 1·2·1) + links avulsos + botões fixos."""
+    larguras = PADRAO_LINHAS.get(cfg("colunas"), [1])
+    corte = {1: 60, 2: 28, 3: 18}
     links = db.execute("SELECT * FROM links ORDER BY id").fetchall()
     # links avulsos entram na mesma grade, no mesmo número de colunas
-    bts = ([U(l["texto"][:corte], l["url"]) for l in links if l["posicao"] == "topo"]
-           + [U(c["titulo"][:corte], c["link"]) for c in escolhidos]
-           + [U(l["texto"][:corte], l["url"]) for l in links if l["posicao"] != "topo"])
-    grade = [bts[i:i + col] for i in range(0, len(bts), col)]
+    itens_ = ([(l["texto"], l["url"]) for l in links if l["posicao"] == "topo"]
+              + [(c["titulo"], c["link"]) for c in escolhidos]
+              + [(l["texto"], l["url"]) for l in links if l["posicao"] != "topo"])
+    grade, i, k = [], 0, 0
+    while i < len(itens_):
+        w = larguras[k % len(larguras)]
+        grade.append([U(t[:corte[w]], u) for t, u in itens_[i:i + w]])
+        i, k = i + w, k + 1
     rodape = [U("➕ Adicione seu canal", f"https://t.me/{bot.username}?start=lista")]
     if ligado("ver_mais"):
         rodape.append(U("📂 Ver mais", WEB_URL))
@@ -1556,7 +1591,7 @@ async def previa(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await mandar_lista(context.bot, chat.id, montar_teclado(context.bot, rows))
     vez = (f"capa {nc} de {tc}" if tc else "sem capa") + f" · texto {nt} de {tt}"
     await chat.send_message(f"👆 Assim sai a próxima lista ({vez}; {len(rows)} canais, "
-                            f"{cfg('colunas')} coluna(s)).",
+                            f"arrumação {LAYOUTS[cfg('colunas')]}).",
                             reply_markup=kb([B("⬅️ Painel", "adm")]))
 
 
