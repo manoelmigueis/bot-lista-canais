@@ -14,6 +14,7 @@ import logging
 import os
 import random
 import re
+import unicodedata
 import sqlite3
 from datetime import datetime, time as dtime, timedelta, timezone
 from pathlib import Path
@@ -1480,13 +1481,26 @@ def resultado_inline(rid: str, titulo: str, username: str | None, link: str,
     )
 
 
+def sem_acento(t: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFD", (t or "").lower())
+                   if unicodedata.category(c) != "Mn")
+
+
+def buscar_cadastrados(termo: str, limite: int = 50) -> list:
+    """Canais da lista que têm TODAS as palavras-chave no nome, categoria, @ ou assunto (#tags)."""
+    palavras = sem_acento(termo).replace("#", " ").replace("@", " ").split()
+    achados = []
+    for r in db.execute(f"SELECT * FROM canais WHERE {NA_LISTA} ORDER BY membros DESC").fetchall():
+        base = sem_acento(" ".join((r["titulo"] or "", r["categoria"] or "", r["link"] or "",
+                                    tags_canal(r["titulo"] or "", maximo=20))))
+        if all(re.search(r"(?<!\w)" + re.escape(p), base) for p in palavras):  # início de palavra
+            achados.append(r)
+    return achados[:limite]
+
+
 async def inline(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     termo = update.inline_query.query.strip()[:64]
-    rows = db.execute(
-        f"SELECT * FROM canais WHERE {NA_LISTA} AND (titulo LIKE ? OR categoria LIKE ?) "
-        "ORDER BY membros DESC LIMIT 20",
-        (f"%{termo}%", f"%{termo}%"),
-    ).fetchall()
+    rows = buscar_cadastrados(termo)
     resultados, vistos = [], set()
     for r in rows:  # os da lista vêm primeiro, com ⭐
         u = username_do_link(r["link"])
