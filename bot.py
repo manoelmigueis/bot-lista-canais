@@ -24,6 +24,7 @@ from telegram import (
     InlineQueryResultArticle,
     InlineQueryResultsButton,
     InputTextMessageContent,
+    LinkPreviewOptions,
     MenuButtonWebApp,
     Message,
     Update,
@@ -1654,17 +1655,55 @@ def sortear_impulsos(canais: list, n: int) -> list[tuple]:
     return pares
 
 
+# Manchetes estilo "matéria recomendada": curiosidade sem prometer o que o canal não entrega.
+# {n} = inscritos formatado
+MANCHETES_IMPULSO = [
+    "{n} pessoas já descobriram este canal. Você ainda não?",
+    "O canal que ninguém te indicou (e devia)",
+    "Quem entra neste canal não sai mais. Veja por quê",
+    "Pouca gente fora daqui conhece este canal",
+    "Por que {n} pessoas estão de olho neste canal?",
+    "Achamos este canal e precisávamos te mostrar",
+    "Este canal está crescendo rápido. Dá uma olhada antes de todo mundo",
+    "O que {n} pessoas leem todo dia e você ainda não",
+    "Salve este canal antes que ele suma do seu feed",
+    "Separamos um canal que vale o seu clique hoje",
+]
+
+
+async def descricao_canal(bot, chat_id) -> str:
+    try:
+        return (await bot.get_chat(chat_id)).description or ""
+    except TelegramError:
+        return ""
+
+
+def texto_impulso(a, descricao: str = "") -> str:
+    n = num(a["membros"])
+    manchete = random.choice(MANCHETES_IMPULSO).format(n=n)
+    texto = (f"🚀 <b>{esc(manchete)}</b>\n\n"
+             f"👉 <a href=\"{esc(a['link'])}\"><b>{esc(a['titulo'])}</b></a>\n")
+    descricao = " ".join(descricao.split())
+    if descricao:
+        if len(descricao) > 140:
+            descricao = descricao[:140].rsplit(" ", 1)[0] + "…"
+        texto += f"<i>{esc(descricao)}</i>\n"
+    return texto + f"\n👥 {n} inscritos · toque no nome pra entrar"
+
+
 async def impulsionar(bot, canais: list, apagar_em: str) -> list[tuple[str, str]]:
     """Impulso: um canal sorteado aparece em outro canal da lista. Some junto com a lista."""
     feitos = []
     for a, d in sortear_impulsos(canais, int(cfg("impulsos"))):
-        texto = (f"🚀 <b>Impulso</b>\n\nConheça o canal <b>{esc(a['titulo'])}</b>\n"
-                 f"👥 {num(a['membros'])} inscritos")
-        teclado = kb([U("✅ Entrar no canal", a["link"])],
+        texto = texto_impulso(a, await descricao_canal(bot, a["chat_id"]))
+        teclado = kb([U("👉 Quero entrar no canal", a["link"])],
                      [U("➕ Adicione seu canal", f"https://t.me/{bot.username}?start=lista")])
         try:
             msg = await bot.send_message(d["chat_id"], texto, parse_mode=ParseMode.HTML,
-                                         reply_markup=teclado, disable_web_page_preview=True,
+                                         reply_markup=teclado,
+                                         # card do canal (foto + nome) embutido embaixo do texto
+                                         link_preview_options=LinkPreviewOptions(
+                                             url=a["link"], prefer_large_media=True),
                                          protect_content=ligado("proteger"))
         except TelegramError as e:
             log.warning("Impulso falhou em %s: %s", d["titulo"], e)
