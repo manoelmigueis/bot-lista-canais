@@ -1693,16 +1693,16 @@ def sortear_impulsos(canais: list, n: int) -> list[tuple]:
 # Manchetes estilo "matéria recomendada": curiosidade sem prometer o que o canal não entrega.
 # {n} = inscritos formatado
 MANCHETES_IMPULSO = [
-    "{n} pessoas já descobriram este canal. Você ainda não?",
     "O canal que ninguém te indicou (e devia)",
     "Quem entra neste canal não sai mais. Veja por quê",
     "Pouca gente fora daqui conhece este canal",
-    "Por que {n} pessoas estão de olho neste canal?",
     "Achamos este canal e precisávamos te mostrar",
     "Este canal está crescendo rápido. Dá uma olhada antes de todo mundo",
-    "O que {n} pessoas leem todo dia e você ainda não",
+    "O que você está perdendo por não seguir este canal",
     "Salve este canal antes que ele suma do seu feed",
     "Separamos um canal que vale o seu clique hoje",
+    "Todo mundo que entrou aqui fez a mesma cara 😳",
+    "Você vai querer ter achado este canal antes",
 ]
 
 
@@ -1764,21 +1764,11 @@ CTAS_IMPULSO = [
     "👉 Me mostra esse canal",
     "🙌 Quero conhecer esse canal",
 ]
-RODAPES_IMPULSO = [
-    "toque no nome pra entrar",
-    "entrada grátis",
-    "sai quando quiser",
-    "leva 1 segundo pra entrar",
-]
-
-
 def texto_impulso(a, descricao: str = "") -> str:
-    n = num(a["membros"])
-    manchete = random.choice(MANCHETES_IMPULSO).format(n=n)
-    return (f"🏷️ {esc(tags_canal(a['titulo'], descricao))}\n\n"
-            f"👉 <a href=\"{esc(a['link'])}\"><b>{esc(a['titulo'])}</b></a>\n"
-            f"🚀 <b>{esc(manchete)}</b>\n\n"
-            f"👥 {n} inscritos · {random.choice(RODAPES_IMPULSO)}")
+    """Nome do canal com link, manchete, tags (o botão vem no teclado)."""
+    return (f"👉 <a href=\"{esc(a['link'])}\"><b>{esc(a['titulo'])}</b></a>\n\n"
+            f"🚀 <b>{esc(random.choice(MANCHETES_IMPULSO))}</b>\n\n"
+            f"🏷️ {esc(tags_canal(a['titulo'], descricao))}")
 
 
 async def impulsionar(bot, canais: list, apagar_em: str) -> list[tuple[str, str]]:
