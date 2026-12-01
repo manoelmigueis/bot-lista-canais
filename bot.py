@@ -2364,9 +2364,7 @@ async def impulsionar(bot, canais: list, apagar_em: str) -> list[tuple[str, str]
         try:
             msg = await bot.send_message(d["chat_id"], texto, parse_mode=ParseMode.HTML,
                                          reply_markup=teclado,
-                                         # card do canal (foto + nome) embutido embaixo do texto
-                                         link_preview_options=LinkPreviewOptions(
-                                             url=a["link"], prefer_large_media=True),
+                                         link_preview_options=LinkPreviewOptions(is_disabled=True),
                                          protect_content=ligado("proteger"))
         except TelegramError as e:
             log.warning("Impulso falhou em %s: %s", d["titulo"], e)
