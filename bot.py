@@ -1713,17 +1713,51 @@ async def descricao_canal(bot, chat_id) -> str:
         return ""
 
 
+# Tags do card de Impulso: palavra-chave no nome/descrição do canal -> hashtags do assunto
+TAGS_ASSUNTO = [
+    (("audiolivro", "audiobook", "podcast"), ["#audiolivros", "#livros"]),
+    (("livro", "book", "kindle", "ebook", "e-book", "epub", "pdf", "leitura", "ler"), ["#livros", "#kindle", "#ebooks", "#leitura"]),
+    (("amazon", "kindle"), ["#amazon"]),
+    (("ia", "ai", "chatgpt", "gpt", "claude", "gemini", "deepseek", "deep seek", "inteligência artificial"), ["#ia", "#chatgpt", "#tecnologia"]),
+    (("mentalidade", "milionári", "sucesso", "estoic", "mindset", "disciplina"), ["#mentalidade", "#sucesso", "#desenvolvimentopessoal"]),
+    (("inglês", "ingles", "english", "idioma", "espanhol"), ["#inglês", "#idiomas"]),
+    (("bots", "bot"), ["#bots", "#telegram"]),
+    (("dinheiro", "renda", "monetiz", "lucr", "invest"), ["#dinheiro", "#rendaextra"]),
+    (("bíbli", "biblic", "deus", "versos", "versículo", "religios", "oração", "fé", "jesus", "evangel"), ["#fé", "#bíblia", "#deus"]),
+    (("frase", "mensage", "reflex", "motivac", "motivaç"), ["#frases", "#reflexão", "#motivação"]),
+    (("amor", "coração", "romance", "paixão"), ["#amor", "#romance"]),
+    (("futebol", "fc", "esporte", "gol"), ["#futebol", "#esportes"]),
+    (("oferta", "achad", "promo", "desconto", "cupom", "sacolão"), ["#ofertas", "#achadinhos", "#promoção"]),
+    (("curso", "udemy", "aula", "aprend"), ["#cursos", "#estudos"]),
+    (("grátis", "gratis", "free"), ["#grátis"]),
+    (("saúde", "saude", "fitness", "dieta", "receita"), ["#saúde", "#bemestar"]),
+    (("jogo", "game", "anima grupo"), ["#jogos", "#diversão"]),
+    (("filme", "série", "serie", "cinema"), ["#filmes", "#séries"]),
+    (("música", "musica", "music"), ["#música"]),
+    (("notícia", "noticia", "news"), ["#notícias"]),
+]
+
+
+def tags_canal(titulo: str, descricao: str = "", maximo: int = 5) -> str:
+    def tem(k, base):  # começo de palavra; chave curta (ia, fc, gol...) só como palavra inteira
+        return re.search(r"(?<!\w)" + re.escape(k) + (r"(?!\w)" if len(k) < 4 else ""), base)
+    tags = []
+    for base in (titulo.lower(), descricao.lower()):  # o nome do canal manda mais que a descrição
+        for chaves, hashtags in TAGS_ASSUNTO:
+            if any(tem(k, base) for k in chaves):
+                tags += [t for t in hashtags if t not in tags]
+    if not tags:  # assunto desconhecido: usa palavras do próprio nome do canal
+        tags = list(dict.fromkeys("#" + w.lower() for w in re.findall(r"[^\W\d_]{4,}", titulo)))[:3]
+    return " ".join(tags[:maximo])
+
+
 def texto_impulso(a, descricao: str = "") -> str:
     n = num(a["membros"])
     manchete = random.choice(MANCHETES_IMPULSO).format(n=n)
-    texto = (f"🚀 <b>{esc(manchete)}</b>\n\n"
-             f"👉 <a href=\"{esc(a['link'])}\"><b>{esc(a['titulo'])}</b></a>\n")
-    descricao = " ".join(descricao.split())
-    if descricao:
-        if len(descricao) > 140:
-            descricao = descricao[:140].rsplit(" ", 1)[0] + "…"
-        texto += f"<i>{esc(descricao)}</i>\n"
-    return texto + f"\n👥 {n} inscritos · toque no nome pra entrar"
+    return (f"🏷️ {esc(tags_canal(a['titulo'], descricao))}\n\n"
+            f"👉 <a href=\"{esc(a['link'])}\"><b>{esc(a['titulo'])}</b></a>\n"
+            f"🚀 <b>{esc(manchete)}</b>\n\n"
+            f"👥 {n} inscritos · toque no nome pra entrar")
 
 
 async def impulsionar(bot, canais: list, apagar_em: str) -> list[tuple[str, str]]:
