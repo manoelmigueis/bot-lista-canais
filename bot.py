@@ -1990,21 +1990,14 @@ def original_botao(chave: str) -> str | None:
 
 
 def sem_icones(teclado: InlineKeyboardMarkup) -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup([[InlineKeyboardButton(
-        (f"{EMOJI_COMUM[b.icon_custom_emoji_id]} " if b.icon_custom_emoji_id in EMOJI_COMUM else "") + b.text,
-        url=b.url, style=b.style) for b in l] for l in teclado.inline_keyboard])
-
-
-EMOJI_COMUM: dict = {}  # id do emoji animado -> emoji comum equivalente
+    return InlineKeyboardMarkup([[InlineKeyboardButton(b.text, url=b.url, style=b.style) for b in l]
+                                 for l in teclado.inline_keyboard])
 
 
 async def teclado_para_canal(bot, teclado: InlineKeyboardMarkup) -> InlineKeyboardMarkup:
     """Em canal o Telegram não mostra emoji animado no botão (só com @ comprado no Fragment).
-    Troca pelo emoji comum equivalente, escrito antes do nome."""
-    ids = [b.icon_custom_emoji_id for l in teclado.inline_keyboard for b in l
-           if b.icon_custom_emoji_id and b.icon_custom_emoji_id not in EMOJI_COMUM]
-    if not ids:
-        return sem_icones(teclado)
+    O botão sai só com o nome, do jeito que o dono escreveu (emoji incluído)."""
+    return sem_icones(teclado)
     try:
         for st in await bot.get_custom_emoji_stickers(list(dict.fromkeys(ids))[:200]):
             if st.emoji:
@@ -2146,7 +2139,8 @@ async def previa(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     vez = (f"capa {nc} de {tc}" if tc else "sem capa") + f" · texto {nt} de {tt}"
     await chat.send_message(f"👆 Assim sai a próxima lista nos canais ({vez}; {len(rows)} canais, "
                             f"arrumação {LAYOUTS[cfg('colunas')]}). Nos canais o Telegram não deixa emoji "
-                            "animado no botão: vai o emoji comum. Nos grupos sai animado.",
+                            "animado no botão: vai só o nome do botão, com o emoji que você escreveu nele. "
+                            "Nos grupos sai animado.",
                             reply_markup=kb([B("✏️ Editar botões", "ed"), B("⬅️ Painel", "adm")]))
 
 
