@@ -1447,7 +1447,10 @@ async def botoes(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         await tela_editar_botao(update, context, resto)
     elif cmd == "edn":
         context.user_data["esperando"] = f"edn:{resto}"
-        await tela(update, "✏️ <b>Novo nome do botão</b>\n\nMande o texto. Para um emoji animado, "
+        atual = (ajustes_botoes().get(resto) or {}).get("rotulo") or original_botao(resto) or ""
+        await tela(update, "✏️ <b>Novo nome do botão</b>\n\n"
+                           f"Nome atual: <code>{esc(atual)}</code> (toque para copiar)\n\n"
+                           "Mande o texto. Para um emoji animado, "
                            "comece com ele (ex.: 🔥 Free Kindle Books): o primeiro emoji animado "
                            "vira o ícone do botão.",
                    kb([B("✖️ Cancelar", f"edb:{resto}")]))
