@@ -301,7 +301,8 @@ async def avisar(bot, user_id: int | None, texto: str, teclado=None) -> None:
     if not user_id:
         return
     try:
-        await bot.send_message(user_id, texto, reply_markup=teclado, parse_mode=ParseMode.HTML)
+        await bot.send_message(user_id, texto, reply_markup=teclado, parse_mode=ParseMode.HTML,
+                               disable_web_page_preview=True)
     except TelegramError:
         pass  # a pessoa nunca deu /start no bot
 
@@ -377,9 +378,9 @@ TXT = {
                  "✅ ¡<b>{t}</b> fue aprobado y ya está en la lista!"),
     "reprovado": ("❌ <b>{t}</b> não foi aprovado para a lista.", "❌ <b>{t}</b> was not approved for the list.",
                   "❌ <b>{t}</b> no fue aprobado para la lista."),
-    "impulso": ("🚀 Seu canal <b>{a}</b> foi impulsionado no canal <a href=\"{l}\">{d}</a> (👥 {n}).",
-                "🚀 Your channel <b>{a}</b> was boosted in the channel <a href=\"{l}\">{d}</a> (👥 {n}).",
-                "🚀 Tu canal <b>{a}</b> fue impulsado en el canal <a href=\"{l}\">{d}</a> (👥 {n})."),
+    "impulso_tit": ("🚀 <b>Impulsos desta lista ({n})</b>\nSeu canal → onde apareceu",
+                    "🚀 <b>Boosts in this list ({n})</b>\nYour channel → where it showed up",
+                    "🚀 <b>Impulsos de esta lista ({n})</b>\nTu canal → dónde apareció"),
     "add_canal": ("➕ Adicionar meu canal", "➕ Add my channel", "➕ Añadir mi canal"),
     "add_grupo": ("➕ Adicionar meu grupo", "➕ Add my group", "➕ Añadir mi grupo"),
     "resumo": ("📊 <b>{n}</b> na lista · <b>{m}</b> membros somados\n🕗 A lista sai às <b>{h}</b>",
@@ -2348,9 +2349,13 @@ def texto_impulso(a, descricao: str = "") -> str:
             f"🏷️ {esc(tags_canal(a['titulo'], descricao))}")
 
 
+def curto(t: str, n: int = 32) -> str:
+    return t if len(t) <= n else t[:n - 1].rstrip(" |") + "…"
+
+
 async def impulsionar(bot, canais: list, apagar_em: str) -> list[tuple[str, str]]:
     """Impulso: um canal sorteado aparece em outro canal da lista. Some junto com a lista."""
-    feitos = []
+    feitos, por_dono = [], {}
     for a, d in sortear_impulsos(canais, int(cfg("impulsos"))):
         texto = texto_impulso(a, await descricao_canal(bot, a["chat_id"]))
         teclado = kb([U(random.choice(CTAS_IMPULSO), a["link"])],
@@ -2367,9 +2372,12 @@ async def impulsionar(bot, canais: list, apagar_em: str) -> list[tuple[str, str]
         db.execute("INSERT INTO envios VALUES (?,?,?,NULL)", (d["chat_id"], msg.message_id, apagar_em))
         db.commit()
         feitos.append((a["titulo"], d["titulo"]))
-        await avisar(bot, a["dono_id"], T(lang_de(a["dono_id"]), "impulso", a=esc(a["titulo"]),
-                                          l=esc(d["link"]), d=esc(d["titulo"]), n=num(d["membros"])))
+        por_dono.setdefault(a["dono_id"], []).append(
+            f"• <b>{esc(curto(a['titulo']))}</b> → <a href=\"{esc(d['link'])}\">{esc(curto(d['titulo']))}</a> · 👥 {num(d['membros'])}")
         await asyncio.sleep(0.1)
+    # um aviso só por dono, com todos os impulsos dele
+    for dono, linhas in por_dono.items():
+        await avisar(bot, dono, T(lang_de(dono), "impulso_tit", n=len(linhas)) + "\n\n" + "\n".join(linhas))
     return feitos
 
 
