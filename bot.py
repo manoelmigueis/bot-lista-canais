@@ -65,8 +65,20 @@ DIAS_L = {"pt": DIAS, "en": ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
           "es": ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"]}
 IDIOMAS = {"pt": "🇧🇷 Português", "en": "🇺🇸 English", "es": "🇪🇸 Español"}
 ACEITA = {"canais": "só canais", "grupos": "só grupos", "ambos": "canais e grupos"}
-CORES = {"nenhuma": "⚪ Sem cor", "azul": "🔵 Azul", "verde": "🟢 Verde", "vermelho": "🔴 Vermelho",
-         "xadrez": "🏁 Xadrez", "faixas": "🌈 Faixas", "sorteio": "🎲 Sorteio"}
+# temas de cores: (nome, cores dos botões largos em sequência, cor dos botões lado a lado, como fica)
+_A, _V, _R = "primary", "success", "danger"
+CORES_TEMAS = {
+    "elegante": ("🎨 Elegante", (_A, _R), _V, "largos azul e vermelho se revezando, pares verdes"),
+    "calmo": ("🌊 Calmo", (_A,), _V, "largos azuis, pares verdes"),
+    "sobrio": ("🩶 Sóbrio", (_A,), None, "largos azuis, pares sem cor"),
+    "natural": ("🌿 Natural", (_V,), None, "largos verdes, pares sem cor"),
+    "azul": ("🔵 Só azul", (_A,), _A, "tudo azul"),
+    "verde": ("🟢 Só verde", (_V,), _V, "tudo verde"),
+}
+TEMAS = {k: (v[1], v[2]) for k, v in CORES_TEMAS.items()}
+TEMAS_SORTEIO = ["elegante", "calmo", "sobrio", "natural"]
+CORES = {**{k: v[0] for k, v in CORES_TEMAS.items()}, "nenhuma": "⚪ Sem cor", "sorteio": "🎲 Sorteio"}
+CORES_ANTIGAS = {"xadrez": "elegante", "faixas": "elegante", "vermelho": "elegante"}
 ORDEM = {"rodizio": "🔄 Rodízio", "membros": "👥 Por membros", "aleatoria": "🎲 Aleatória"}
 
 
@@ -904,7 +916,7 @@ async def painel(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         [B(f"📝 Textos ({len(itens('textos'))}/{MAX_ROD})", "txts"),
          B(f"🖼️ Capas ({len(itens('capas'))}/{MAX_ROD})", "caps")],
         [B("🔗 Meus botões (links)", "bts"), B(f"📂 Ver mais: {sim('ver_mais')}", "tg:ver_mais")],
-        [B(f"🎨 Cores: {CORES[cfg('cores')]}", "cy:cores"), B(f"✨ Texto rico: {sim('rico')}", "tg:rico")],
+        [B(f"🎨 Cores: {CORES[tema_cores()]}", "cores"), B(f"✨ Texto rico: {sim('rico')}", "tg:rico")],
         [B("🏠 Página inicial", "cfg:inicio"), B(f"📞 Suporte: {'ligado' if cfg('suporte') else 'desligado'}", "cfg:suporte")],
         [B(f"🗑️ Apagar após: {cfg('horas_apagar')} h", "cfg:horas_apagar"), B(f"💬 Avisos: {sim('avisos')}", "tg:avisos")],
         [B(f"🛡️ Aprovação manual: {sim('moderacao')}", "tg:moderacao"),
@@ -1384,6 +1396,12 @@ async def botoes(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         atual = cfg(args[0])
         set_cfg(args[0], opcoes[(opcoes.index(atual) + 1) % len(opcoes)])
         await painel(update, context)
+    elif cmd == "cores":
+        await tela_cores(update)
+    elif cmd == "corset":
+        if args[0] in CORES:
+            set_cfg("cores", args[0])
+        await tela_cores(update)
     elif cmd == "semmidia":
         set_cfg("midia", "")
         set_cfg("midia_tipo", "")
@@ -2062,20 +2080,44 @@ def salvar_ajuste(ch: str, **campos) -> None:
     db.commit()
 
 
+def tema_cores() -> str:
+    m = cfg("cores")
+    return m if m in CORES else CORES_ANTIGAS.get(m, "elegante")
+
+
+async def tela_cores(update: Update) -> None:
+    atual = tema_cores()
+    linhas = [f"{'✅ ' if k == atual else ''}<b>{v[0]}</b>: {v[3]}" for k, v in CORES_TEMAS.items()]
+    linhas += [f"{'✅ ' if atual == 'sorteio' else ''}<b>🎲 Sorteio</b>: um tema diferente a cada lista "
+               "(só Elegante, Calmo, Sóbrio e Natural)",
+               f"{'✅ ' if atual == 'nenhuma' else ''}<b>⚪ Sem cor</b>: botões neutros"]
+    bts = [B(("✅ " if k == atual else "") + v, f"corset:{k}") for k, v in CORES.items()]
+    await tela(update, "🎨 <b>Tema de cores da lista</b>\n\n" + "\n".join(linhas) +
+               "\n\nBotão com cor própria no ✏️ Editar botões continua com a cor dele.",
+               kb(*[bts[i:i + 2] for i in range(0, len(bts), 2)],
+                  [B("👁️ Prévia da lista", "previa"), B("⬅️ Painel", "adm")]))
+
+
 def pintar(grade: list, rodape: list) -> None:
-    """Cor dos botões (Telegram aceita azul, verde e vermelho). Sorteio muda a cada envio."""
-    modo = cfg("cores")
+    """Tema de cores (o Telegram só tem azul, verde, vermelho e sem cor).
+    Botão largo = destaque; botões lado a lado = comuns. Sorteio escolhe um tema a cada lista."""
+    modo = tema_cores()
+    if modo == "sorteio":
+        modo = random.choice(TEMAS_SORTEIO)
     if modo == "nenhuma":
         return
-    tres = ["primary", "success", "danger"]
-    if modo == "sorteio":
-        modo = random.choice(["azul", "verde", "vermelho", "xadrez", "faixas", "aleatorio"])
+    destaque_cor, comum_cor = TEMAS[modo]
+    # arrumação com botões largos (1·4·1, 1·2·1): largo = destaque. Nas outras: 1 linha a cada 3
+    tem_largo = 2 <= sum(len(l) == 1 for l in grade) < len(grade)
+    n_dest = 0
     for i, linha in enumerate(grade):
+        destaque = len(linha) == 1 if tem_largo else i % 3 == 0
+        if destaque:
+            cor = destaque_cor[n_dest % len(destaque_cor)]
+            n_dest += 1
+        else:
+            cor = comum_cor
         for j, b in enumerate(linha):
-            cor = {"azul": "primary", "verde": "success", "vermelho": "danger",
-                   "xadrez": tres[(i + j) % 2],
-                   "faixas": tres[i % 3],
-                   "aleatorio": random.choice(tres)}[modo]
             linha[j] = InlineKeyboardButton(b.text, url=b.url, style=cor)
     rodape[0] = InlineKeyboardButton(rodape[0].text, url=rodape[0].url, style="success")
     if len(rodape) > 1:
