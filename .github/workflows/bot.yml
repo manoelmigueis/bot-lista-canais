@@ -14,6 +14,7 @@ concurrency:
 
 permissions:
   contents: write
+  actions: write
 
 jobs:
   bot:
@@ -66,3 +67,10 @@ jobs:
           git diff --cached --quiet || git commit -m "bot: banco $(date -u +%F' '%H:%M)"
           git pull --rebase -X theirs || true
           git push
+
+      # O cron do GitHub falha muito; cada rodada já deixa a próxima na fila.
+      - name: Ligar a próxima rodada
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run bot.yml --ref main
