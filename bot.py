@@ -21,6 +21,8 @@ from pathlib import Path
 
 from telegram import (
     InlineKeyboardButton,
+    KeyboardButton,
+    ReplyKeyboardMarkup,
     InlineKeyboardMarkup,
     InlineQueryResultArticle,
     MessageEntity,
@@ -330,6 +332,10 @@ async def avisar_admin(bot, texto: str, teclado=None, forcar: bool = False) -> N
 TXT = {
     "voltar": ("⬅️ Voltar", "⬅️ Back", "⬅️ Volver"),
     "inicio": ("🏠 Início", "🏠 Home", "🏠 Inicio"),
+    "b_menu": ("🏠 Menu", "🏠 Menu", "🏠 Menú"),
+    "tecl_ok": ("👇 O botão <b>Menu</b> fica fixo aqui embaixo: toque nele para abrir o menu a qualquer hora.",
+                "👇 The <b>Menu</b> button stays down here: tap it to open the menu anytime.",
+                "👇 El botón <b>Menú</b> queda fijo aquí abajo: tócalo para abrir el menú cuando quieras."),
     "aceita_canais": ("só canais", "channels only", "solo canales"),
     "aceita_grupos": ("só grupos", "groups only", "solo grupos"),
     "aceita_ambos": ("canais e grupos", "channels and groups", "canales y grupos"),
@@ -1613,11 +1619,16 @@ async def mensagem_privada(update: Update, context: ContextTypes.DEFAULT_TYPE) -
     msg = update.message
     texto = msg.text or ""
 
+    if texto.strip() in {t for t in TXT["b_menu"]}:  # botão fixo Menu: sempre abre o menu, cancela o que esperava
+        context.user_data["tecl"] = True
+        await menu(update, context)
+        return
     if esperando == "busca" and texto:
         context.user_data.pop("esperando")
         await resultado_busca(update, texto.strip()[:50])
         return
     if not eh_admin(update) or not esperando:
+        await por_teclado_menu(update, context)
         await menu(update, context)
         return
 
@@ -1775,8 +1786,27 @@ async def mensagem_privada(update: Update, context: ContextTypes.DEFAULT_TYPE) -
 # ================================================================ comandos
 
 
+def teclado_menu(lg: str) -> ReplyKeyboardMarkup:
+    """Botão fixo embaixo do campo de texto: traz o menu de volta quando a conversa sobe."""
+    return ReplyKeyboardMarkup([[KeyboardButton(T(lg, "b_menu"), style="success")]],
+                               resize_keyboard=True, is_persistent=True)
+
+
+async def por_teclado_menu(update: Update, context: ContextTypes.DEFAULT_TYPE, sempre: bool = False) -> None:
+    if context.user_data.get("tecl") and not sempre:
+        return
+    lg = L(update)
+    try:
+        await update.effective_chat.send_message(T(lg, "tecl_ok"), reply_markup=teclado_menu(lg),
+                                                 parse_mode=ParseMode.HTML)
+        context.user_data["tecl"] = True
+    except TelegramError:
+        pass
+
+
 async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     log.info("/start de %s (%s)", update.effective_user.first_name, update.effective_user.id)
+    await por_teclado_menu(update, context, sempre=True)
     await menu(update, context)
 
 
