@@ -1045,6 +1045,8 @@ async def tela_capas(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
                 f"capv:{r['id']}") for i, r in enumerate(caps, 1)]
     linhas = [[B(f"Modo: {CAPA_MODOS[modo]} (trocar)", "capmodo")]]
     linhas += [botoes[i:i + 2] for i in range(0, len(botoes), 2)]
+    if caps:
+        linhas.append([B("🗑️ Apagar todas as capas", "capxall")])
     linhas.append([B("⬅️ Painel", "adm")])
     await tela(update, texto, InlineKeyboardMarkup(linhas))
 
@@ -1439,6 +1441,19 @@ async def botoes(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             pass
         await update.effective_chat.send_message("🗑️ Capa apagada.")
         await tela_capas(update, context)
+    elif cmd == "capxall":
+        if args and args[0] == "ok":
+            db.execute("DELETE FROM capas")
+            db.commit()
+            set_cfg("capa_fixa", "")
+            aplicar_giro()
+            await update.effective_chat.send_message("🗑️ Todas as capas foram apagadas.")
+            await tela_capas(update, context)
+        else:
+            n = len(itens("capas"))
+            await tela(update, f"🗑️ <b>Apagar as {n} capas?</b>\n\nNão dá para desfazer. "
+                               "Sem capa, a lista sai só com texto até você mandar outras.",
+                       kb([B("✅ Sim, apagar todas", "capxall:ok")], [B("⬅️ Não, voltar", "caps")]))
     elif cmd == "txts":
         await tela_textos(update, context)
     elif cmd == "txtv":
