@@ -1358,6 +1358,18 @@ async def botoes(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     # categorias (criar, renomear, excluir)
     elif cmd == "catadm":
         await tela_cats_admin(update, context)
+    elif cmd == "autocat":
+        if args and args[0] == "ok":
+            mud = context.user_data.pop("auto_cat", None) or {}
+            nomes = {c["nome"] for c in cats()}
+            for chat_id, nome in mud.items():
+                if nome in nomes:
+                    db.execute("UPDATE canais SET categoria=? WHERE chat_id=?", (nome, chat_id))
+            db.commit()
+            await update.effective_chat.send_message(f"🪄 Pronto: {len(mud)} canais organizados.")
+            await tela_cats_admin(update, context)
+        else:
+            await tela_auto_cat(update, context)
     elif cmd == "catv":
         await tela_cat_admin(update, context, int(args[0]))
     elif cmd in ("catn", "cate"):
@@ -1971,10 +1983,94 @@ def montar_teclado(bot, escolhidos) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(grade + [rodape])
 
 
+# Organizar automaticamente: assunto (pedaço do nome da categoria) -> palavras do nome/descrição do canal.
+# A categoria entra pelo nome que o dono deu, então funciona com categorias renomeadas ou criadas.
+ASSUNTOS_CAT = [
+    (("notic", "news", "jornal"), ("noticia", "news", "jornal", "urgente", "politica", "manchete")),
+    (("humor", "meme", "piada"), ("humor", "meme", "piada", "engracad", "zoeira", "risada", "comedia")),
+    (("filme", "serie", "cinema"), ("filme", "serie", "cinema", "netflix", "anime", "dorama", "novela")),
+    (("music",), ("musica", "music", "playlist", "rap", "funk", "sertanejo", "hits", "cancao")),
+    (("esporte", "futebol"), ("futebol", "esporte", "gol", "fc", "nba", "ufc", "flamengo", "corinthians", "palmeiras")),
+    (("educa", "estud", "curso", "livro"), ("curso", "udemy", "aula", "aprend", "ingles", "english", "idioma",
+                                           "espanhol", "estud", "livro", "book", "kindle", "ebook", "audiolivro",
+                                           "audiobook", "leitura", "enem", "concurso", "escola", "faculdade")),
+    (("negoc", "dinheiro", "financ", "empreend"), ("renda", "dinheiro", "negocio", "empreend", "invest", "marketing",
+                                                   "vendas", "lucr", "monetiz", "cripto", "bitcoin", "financ", "trader")),
+    (("tecno", "tech", "ia"), ("ia", "ai", "chatgpt", "gpt", "claude", "gemini", "deepseek", "deep seek", "kimi",
+                               "qwen", "bot", "tecnologia", "tech", "programa", "app", "android", "iphone", "hack")),
+    (("oferta", "promo", "achad"), ("oferta", "achad", "promo", "desconto", "cupom", "cashback", "barato")),
+    (("imove", "imobil"), ("imovel", "imoveis", "apartamento", "aluguel", "corretor", "imobiliari")),
+    (("game", "jogo", "jogos"), ("game", "jogo", "gamer", "free fire", "minecraft", "roblox", "ps5", "xbox")),
+    (("desenvolv", "pessoal", "motiva", "mentalid"), ("mentalidade", "motivac", "estoic", "mindset", "disciplina",
+                                                     "sucesso", "autoajuda", "habito", "produtiv", "milionari",
+                                                     "superacao", "reflex", "frases")),
+]
+
+
+def _norm(t: str) -> str:
+    t = unicodedata.normalize("NFKD", (t or "").lower())
+    return "".join(ch for ch in t if not unicodedata.combining(ch))
+
+
+def _acertos(palavras_chave, texto: str) -> int:
+    """Quantas palavras-chave aparecem no texto. Curtas (ia, fc, bot) só valem como palavra inteira."""
+    palavras = re.findall(r"\w+", texto)
+    n = 0
+    for k in palavras_chave:
+        if " " in k:
+            n += k in texto
+        elif len(k) <= 3:
+            n += any(p in (k, k + "s") for p in palavras)
+        else:
+            n += any(p.startswith(k) for p in palavras)
+    return n
+
+
+def categoria_sugerida(titulo: str, descricao: str) -> str | None:
+    """A categoria com mais acertos (nome vale o dobro da descrição), ou None se nada bate."""
+    tit, desc = _norm(titulo), _norm(descricao)
+    melhor, pontos = None, 0
+    for c in cats():
+        nome = _norm(c["nome"])
+        chaves = [w for w in re.findall(r"\w+", nome) if len(w) >= 4]  # as palavras do próprio nome contam
+        for pedacos, palavras in ASSUNTOS_CAT:
+            if any(re.search(rf"\b{p}", nome) for p in pedacos):
+                chaves += palavras
+        if not chaves:
+            continue
+        p = 2 * _acertos(chaves, tit) + _acertos(chaves, desc)
+        if p > pontos:
+            melhor, pontos = c["nome"], p
+    return melhor
+
+
+async def tela_auto_cat(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    await tela(update, "🪄 Lendo o nome e a descrição de cada canal...", None)
+    mudancas = {}
+    for r in db.execute("SELECT chat_id, titulo, categoria FROM canais ORDER BY titulo").fetchall():
+        nova = categoria_sugerida(r["titulo"], await descricao_canal(context.bot, r["chat_id"]))
+        if nova and nova != r["categoria"]:
+            mudancas[r["chat_id"]] = (r["titulo"], r["categoria"], nova)
+    context.user_data["auto_cat"] = {k: v[2] for k, v in mudancas.items()}
+    if not mudancas:
+        await tela(update, "🪄 <b>Organizar automaticamente</b>\n\nTudo certo: nenhum canal precisa mudar de "
+                           "categoria. Os que não deram pista nenhuma ficam onde estão.",
+                   kb([B("⬅️ Categorias", "catadm")]))
+        return
+    linhas = [f"• {esc(curto(t, 30))}\n   {esc(de)} → <b>{esc(para)}</b>" for t, de, para in mudancas.values()]
+    if len(linhas) > 40:
+        linhas = linhas[:40] + [f"... e mais {len(linhas) - 40}"]
+    await tela(update, f"🪄 <b>Organizar automaticamente</b>\n\nVou mudar {len(mudancas)} canais assim:\n\n"
+                       + "\n".join(linhas) + "\n\nCanais sem pista nenhuma ficam onde estão. "
+                       "Se algum ficar errado, troque na ficha do canal.",
+               kb([B("✅ Aplicar", "autocat:ok")], [B("✖️ Cancelar", "catadm")]))
+
+
 async def tela_cats_admin(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     context.user_data.pop("esperando", None)
     cont = dict(db.execute("SELECT categoria, COUNT(*) FROM canais GROUP BY categoria").fetchall())
     linhas = [[B(f"{c['nome']} ({cont.get(c['nome'], 0)})", f"catv:{c['id']}")] for c in cats()]
+    linhas.append([B("🪄 Organizar automaticamente", "autocat")])
     linhas.append([B("➕ Nova categoria", "catn")])
     linhas.append([B("⬅️ Painel", "adm")])
     await tela(update, "📂 <b>Categorias</b>\n\nToque numa para trocar os nomes ou excluir. "
