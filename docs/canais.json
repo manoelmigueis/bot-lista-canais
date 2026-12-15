@@ -23,36 +23,6 @@
  ],
  "canais": [
   {
-   "titulo": "📚 Free Kindle Books",
-   "link": "https://t.me/livrosepubpdfx",
-   "username": "livrosepubpdfx",
-   "membros": 113570,
-   "categoria": "📚 Educação",
-   "tipo": "canal",
-   "desde": null,
-   "foto": "fotos/AQAD3agxG47hOEUAAQ.jpg"
-  },
-  {
-   "titulo": "🧗‍♀️Motivação | Estoicismo",
-   "link": "https://t.me/motivacaox",
-   "username": "motivacaox",
-   "membros": 40234,
-   "categoria": "🔥Desenvolvimento Pessoal",
-   "tipo": "canal",
-   "desde": null,
-   "foto": "fotos/AQADX6sxG8fSAUYAAQ.jpg"
-  },
-  {
-   "titulo": "🎓 Cursos",
-   "link": "https://t.me/cursosecursos",
-   "username": "cursosecursos",
-   "membros": 32041,
-   "categoria": "📚 Educação",
-   "tipo": "canal",
-   "desde": null,
-   "foto": "fotos/AQADy60xG-jjOUcAAQ.jpg"
-  },
-  {
    "titulo": "👨🏻‍🎓 Cursos Grátis na Udemy",
    "link": "https://t.me/cursosgratisnaudemy",
    "username": "cursosgratisnaudemy",
@@ -61,76 +31,6 @@
    "tipo": "canal",
    "desde": null,
    "foto": "fotos/AQADKakxG3FTQUYAAQ.jpg"
-  },
-  {
-   "titulo": "🗽 Inglês Excelente",
-   "link": "https://t.me/inglesexcelente",
-   "username": "inglesexcelente",
-   "membros": 10218,
-   "categoria": "📚 Educação",
-   "tipo": "canal",
-   "desde": null,
-   "foto": "fotos/AQADAwxrGxizAUQAAQ.jpg"
-  },
-  {
-   "titulo": "🎵 Audiolivros",
-   "link": "https://t.me/audiolivrospelotelegram",
-   "username": "audiolivrospelotelegram",
-   "membros": 9300,
-   "categoria": "📚 Educação",
-   "tipo": "canal",
-   "desde": null,
-   "foto": "fotos/AQADAw9rG5TxAUQAAQ.jpg"
-  },
-  {
-   "titulo": "🤖 Acervo de Bots Telegram",
-   "link": "https://t.me/botsnovostop",
-   "username": "botsnovostop",
-   "membros": 7440,
-   "categoria": "💻 Tecnologia",
-   "tipo": "canal",
-   "desde": null,
-   "foto": "fotos/AQADyQtrGykYAAFEAAE.jpg"
-  },
-  {
-   "titulo": "🧠 Mentalidade Milionária",
-   "link": "https://t.me/motivacaofrases",
-   "username": "motivacaofrases",
-   "membros": 6990,
-   "categoria": "🔥Desenvolvimento Pessoal",
-   "tipo": "canal",
-   "desde": null,
-   "foto": "fotos/AQADIw1rG9TRMEUAAQ.jpg"
-  },
-  {
-   "titulo": "Aprenda a usar IA pra fazer dinheiro | ChatGPT | Claude | Deep Seek | Gemini | Kimi | Qwen",
-   "link": "https://t.me/rendaextramodon",
-   "username": "rendaextramodon",
-   "membros": 6452,
-   "categoria": "💻 Tecnologia",
-   "tipo": "canal",
-   "desde": null,
-   "foto": "fotos/AQADzw1rG5yy4EQAAQ.jpg"
-  },
-  {
-   "titulo": "📚 Cursos Grátis Online Udemy",
-   "link": "https://t.me/cursosgratuitosudemy",
-   "username": "cursosgratuitosudemy",
-   "membros": 6271,
-   "categoria": "📚 Educação",
-   "tipo": "canal",
-   "desde": null,
-   "foto": "fotos/AQADwwxrG4ou4UcAAQ.jpg"
-  },
-  {
-   "titulo": "💵 Renda extra em Home Office",
-   "link": "https://t.me/rendaextraparatodos",
-   "username": "rendaextraparatodos",
-   "membros": 6202,
-   "categoria": "💼 Negócios",
-   "tipo": "canal",
-   "desde": null,
-   "foto": "fotos/AQADfxJrG3Uq2EYAAQ.jpg"
   },
   {
    "titulo": "⚜️𝗡𝗔𝗧𝗨𝗥𝗘𝗭𝗔 𝗖𝗢́𝗦𝗠𝗜𝗖𝗔 💧🪐",
@@ -163,5 +63,5 @@
    "foto": "fotos/AQADuwxrG4a0sEYAAQ.jpg"
   }
  ],
- "atualizado": "2026-12-14T20:07-04:00"
+ "atualizado": "2026-12-15T10:23-04:00"
 }
