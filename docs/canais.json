@@ -26,11 +26,21 @@
    "titulo": "👨🏻‍🎓 Cursos Grátis na Udemy",
    "link": "https://t.me/cursosgratisnaudemy",
    "username": "cursosgratisnaudemy",
-   "membros": 10794,
+   "membros": 10793,
    "categoria": "📚 Educação",
    "tipo": "canal",
    "desde": null,
    "foto": "fotos/AQADKakxG3FTQUYAAQ.jpg"
+  },
+  {
+   "titulo": "💵 Renda extra em Home Office",
+   "link": "https://t.me/rendaextraparatodos",
+   "username": "rendaextraparatodos",
+   "membros": 6208,
+   "categoria": "💼 Negócios",
+   "tipo": "canal",
+   "desde": null,
+   "foto": "fotos/AQADfxJrG3Uq2EYAAQ.jpg"
   },
   {
    "titulo": "⚜️𝗡𝗔𝗧𝗨𝗥𝗘𝗭𝗔 𝗖𝗢́𝗦𝗠𝗜𝗖𝗔 💧🪐",
@@ -46,7 +56,7 @@
    "titulo": "CORTES GEOPOLÍTICOS✂️",
    "link": "https://t.me/AldoERubemChaodefabrica",
    "username": "AldoERubemChaodefabrica",
-   "membros": 886,
+   "membros": 888,
    "categoria": "🎬 Filmes e Séries",
    "tipo": "canal",
    "desde": "2026-12-05T18:08:23.636580-04:00",
@@ -61,7 +71,17 @@
    "tipo": "canal",
    "desde": "2026-12-05T18:06:55.204040-04:00",
    "foto": "fotos/AQADuwxrG4a0sEYAAQ.jpg"
+  },
+  {
+   "titulo": "🪙 Prompts de Alta Alavancagem | ChatGPT, Claude, Grok, Muse e Skills",
+   "link": "https://t.me/promptslucrativos",
+   "username": "promptslucrativos",
+   "membros": 115,
+   "categoria": "📦 Outros",
+   "tipo": "canal",
+   "desde": "2026-12-17T20:02:42.160329-04:00",
+   "foto": "fotos/AQADoBNrG9BLEEQAAQ.jpg"
   }
  ],
- "atualizado": "2026-12-17T13:11-04:00"
+ "atualizado": "2026-12-17T20:27-04:00"
 }
