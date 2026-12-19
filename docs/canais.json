@@ -23,20 +23,120 @@
  ],
  "canais": [
   {
+   "titulo": "📚 Free Kindle Books",
+   "link": "https://t.me/livrosepubpdfx",
+   "username": "livrosepubpdfx",
+   "membros": 113269,
+   "categoria": "📚 Educação",
+   "tipo": "canal",
+   "desde": null,
+   "foto": "fotos/AQAD3agxG47hOEUAAQ.jpg"
+  },
+  {
+   "titulo": "🧗‍♀️Motivação | Estoicismo",
+   "link": "https://t.me/motivacaox",
+   "username": "motivacaox",
+   "membros": 40105,
+   "categoria": "🔥Desenvolvimento Pessoal",
+   "tipo": "canal",
+   "desde": null,
+   "foto": "fotos/AQADX6sxG8fSAUYAAQ.jpg"
+  },
+  {
+   "titulo": "🎓 Cursos",
+   "link": "https://t.me/cursosecursos",
+   "username": "cursosecursos",
+   "membros": 31958,
+   "categoria": "📚 Educação",
+   "tipo": "canal",
+   "desde": null,
+   "foto": "fotos/AQADy60xG-jjOUcAAQ.jpg"
+  },
+  {
    "titulo": "👨🏻‍🎓 Cursos Grátis na Udemy",
    "link": "https://t.me/cursosgratisnaudemy",
    "username": "cursosgratisnaudemy",
-   "membros": 10787,
+   "membros": 10784,
    "categoria": "📚 Educação",
    "tipo": "canal",
    "desde": null,
    "foto": "fotos/AQADKakxG3FTQUYAAQ.jpg"
   },
   {
+   "titulo": "🗽 Inglês Excelente | Inglês de verdade, um pouco todos os dias.",
+   "link": "https://t.me/inglesexcelente",
+   "username": "inglesexcelente",
+   "membros": 10200,
+   "categoria": "📚 Educação",
+   "tipo": "canal",
+   "desde": null,
+   "foto": "fotos/AQADAwxrGxizAUQAAQ.jpg"
+  },
+  {
+   "titulo": "🎵 Audiolivros",
+   "link": "https://t.me/audiolivrospelotelegram",
+   "username": "audiolivrospelotelegram",
+   "membros": 9271,
+   "categoria": "📚 Educação",
+   "tipo": "canal",
+   "desde": null,
+   "foto": "fotos/AQADAw9rG5TxAUQAAQ.jpg"
+  },
+  {
+   "titulo": "🇺🇸 Inglês pelo Telegram",
+   "link": "https://t.me/inglescomia",
+   "username": "inglescomia",
+   "membros": 7559,
+   "categoria": "📚 Educação",
+   "tipo": "canal",
+   "desde": "2026-11-20T00:38:54.502422-04:00",
+   "foto": "fotos/AQADFA1rGyAluUcAAQ.jpg"
+  },
+  {
+   "titulo": "🤖 Acervo de Bots Telegram",
+   "link": "https://t.me/botsnovostop",
+   "username": "botsnovostop",
+   "membros": 7422,
+   "categoria": "💻 Tecnologia",
+   "tipo": "canal",
+   "desde": null,
+   "foto": "fotos/AQADyQtrGykYAAFEAAE.jpg"
+  },
+  {
+   "titulo": "🧠 Mentalidade Milionária",
+   "link": "https://t.me/motivacaofrases",
+   "username": "motivacaofrases",
+   "membros": 6965,
+   "categoria": "🔥Desenvolvimento Pessoal",
+   "tipo": "canal",
+   "desde": null,
+   "foto": "fotos/AQADIw1rG9TRMEUAAQ.jpg"
+  },
+  {
+   "titulo": "PROMPT NA MÃO | Fotos e Vídeos com IA",
+   "link": "https://t.me/promptnamao",
+   "username": "promptnamao",
+   "membros": 6444,
+   "categoria": "💻 Tecnologia",
+   "tipo": "canal",
+   "desde": null,
+   "foto": "fotos/AQADzw1rG5yy4EQAAQ.jpg"
+  },
+  {
+   "titulo": "📚 Cursos Grátis Online Udemy",
+   "link": "https://t.me/cursosgratuitosudemy",
+   "username": "cursosgratuitosudemy",
+   "membros": 6252,
+   "categoria": "📚 Educação",
+   "tipo": "canal",
+   "desde": null,
+   "foto": "fotos/AQADwwxrG4ou4UcAAQ.jpg"
+  },
+  {
    "titulo": "💵 Renda extra em Home Office",
    "link": "https://t.me/rendaextraparatodos",
    "username": "rendaextraparatodos",
-   "membros": 6210,
+   "membros": 6211,
    "categoria": "💼 Negócios",
    "tipo": "canal",
    "desde": null,
@@ -56,7 +156,7 @@
    "titulo": "CORTES GEOPOLÍTICOS✂️",
    "link": "https://t.me/AldoERubemChaodefabrica",
    "username": "AldoERubemChaodefabrica",
-   "membros": 887,
+   "membros": 886,
    "categoria": "🎬 Filmes e Séries",
    "tipo": "canal",
    "desde": "2026-12-05T18:08:23.636580-04:00",
@@ -76,12 +176,12 @@
    "titulo": "🪙 Prompts de Alta Alavancagem | ChatGPT, Claude, Grok, Muse e Skills",
    "link": "https://t.me/promptslucrativos",
    "username": "promptslucrativos",
-   "membros": 116,
+   "membros": 118,
    "categoria": "📦 Outros",
    "tipo": "canal",
    "desde": "2026-12-17T20:02:42.160329-04:00",
    "foto": "fotos/AQADoBNrG9BLEEQAAQ.jpg"
   }
  ],
- "atualizado": "2026-12-18T13:13-04:00"
+ "atualizado": "2026-12-18T20:29-04:00"
 }
